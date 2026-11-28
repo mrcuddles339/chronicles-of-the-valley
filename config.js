@@ -697,6 +697,16 @@ const ICON_ALIASES = {
   dirt: 'ground_for_garden',
   sand: 'sand_one',
   seeds: 'wheat_seeds_inventory',
+  seed_wheat: 'wheat_seeds_inventory',
+  seed_carrot: 'carrot_seeds_inventory',
+  seed_pumpkin: 'pumpkin_seeds_inventory',
+  seed_strawberry: 'strawberry_seeds_inventory',
+  seed_berry: 'berry_bush_seeds_inventory',
+  seed_oak: 'oak_sprout_inventory',
+  seed_pine: 'pine_sprout_inventory',
+  seed_winter_pine: 'winter_pine_sprout_inventory',
+  seed_palm: 'palm_sprout_inventory',
+  boat_item: 'player_boat',
   wheat: 'wheat_sprout_final_stage',
   carrot: 'carrot_sprout_final_stage',
   pumpkin: 'pumpkin_sprout_final_stage',
@@ -730,7 +740,12 @@ const RESOURCE_NAMES = {
   energy_crystals: 'Кристаллы энергии', valley_blueprints: 'Чертежи Долины',
   speedup_5m: 'Ускоритель -5м', speedup_15m: 'Ускоритель -15м', speedup_1h: 'Ускоритель -1ч', speedup_4h: 'Ускоритель -4ч',
   obsidian: 'Обсидиан', diamond: 'Алмаз', ruby: 'Рубин', mithril: 'Мифрил',
-  dirt: 'Земля', sand: 'Песок', seeds: 'Семена', wheat: 'Пшеница',
+  dirt: 'Земля', sand: 'Песок', seeds: 'Семена пшеницы',
+  seed_wheat: 'Семена пшеницы', seed_carrot: 'Семена моркови', seed_pumpkin: 'Семена тыквы',
+  seed_strawberry: 'Семена клубники', seed_berry: 'Семена ягод', seed_oak: 'Жёлудь (Дуб)',
+  seed_pine: 'Шишка (Сосна)', seed_winter_pine: 'Саженец ели', seed_palm: 'Саженец пальмы',
+  boat_item: 'Лодка',
+  wheat: 'Пшеница',
   carrot: 'Морковь', pumpkin: 'Тыква', strawberry: 'Клубника', milk: 'Молоко',
   truffle: 'Трюфель', rawMeat: 'Сырое мясо', rawFish: 'Сырая рыба',
   bread: 'Хлеб', cookedMeat: 'Стейк', cheese: 'Сыр', meatCarrots: 'Мясо с морковью',
@@ -1091,14 +1106,23 @@ const BASE_TOOLS_CATALOG = [
   { id: 'hoe', name: 'Мотыга', icon: 'hoe_inventory', alwaysOwned: true },
   { id: 'bow', name: 'Лук', icon: 'bow_inventory', countKey: 'hasBow', ammoKey: 'arrows' },
   { id: 'fishing_rod', name: 'Удочка', icon: 'fishing_rod_inventory', countKey: 'hasFishingRod' },
-  { id: 'seeds', name: 'Семена', icon: 'wheat_seeds_inventory', countKey: 'seeds' },
+  { id: 'boat_item', name: 'Лодка', icon: 'player_boat', countKey: 'hasBoat' },
+  { id: 'seed_wheat', name: 'Сем. пшеницы', icon: 'wheat_seeds_inventory', countKey: 'seed_wheat', seedCrop: 'wheat' },
+  { id: 'seed_carrot', name: 'Сем. моркови', icon: 'carrot_seeds_inventory', countKey: 'seed_carrot', seedCrop: 'carrot' },
+  { id: 'seed_pumpkin', name: 'Сем. тыквы', icon: 'pumpkin_seeds_inventory', countKey: 'seed_pumpkin', seedCrop: 'pumpkin' },
+  { id: 'seed_strawberry', name: 'Сем. клубники', icon: 'strawberry_seeds_inventory', countKey: 'seed_strawberry', seedCrop: 'strawberry' },
+  { id: 'seed_berry', name: 'Сем. ягод', icon: 'berry_bush_seeds_inventory', countKey: 'seed_berry', seedTree: 'berry' },
+  { id: 'seed_oak', name: 'Жёлудь дуба', icon: 'oak_sprout_inventory', countKey: 'seed_oak', seedTree: 'oak' },
+  { id: 'seed_pine', name: 'Саж. сосны', icon: 'pine_sprout_inventory', countKey: 'seed_pine', seedTree: 'pine' },
+  { id: 'seed_winter_pine', name: 'Саж. ели', icon: 'winter_pine_sprout_inventory', countKey: 'seed_winter_pine', seedTree: 'winter_pine' },
+  { id: 'seed_palm', name: 'Саж. пальмы', icon: 'palm_sprout_inventory', countKey: 'seed_palm', seedTree: 'palm' },
   { id: 'torch', name: 'Факел', icon: 'torch_inventory', countKey: 'torches' },
   { id: 'medkit', name: 'Аптечка', icon: 'medkit_inventory', countKey: 'medkits' },
   { id: 'place_fence', name: 'Забор', icon: 'fence_inventory', countKey: 'fenceItems' },
   { id: 'place_chest', name: 'Сундук', icon: 'chest_inventory', countKey: 'chestItems' }
 ];
 
-const DEFAULT_HOTBAR_7 = ['axe', 'pickaxe', 'sword', 'shovel', 'hoe', 'seeds', 'bread'];
+const DEFAULT_HOTBAR_7 = ['axe', 'pickaxe', 'sword', 'shovel', 'hoe', 'seed_wheat', 'bread'];
 
 const STORABLE_KEYS = [
   { key: 'gold', name: 'Золото', ico: 'gold' },
@@ -1123,7 +1147,15 @@ const STORABLE_KEYS = [
   { key: 'arrows', name: 'Стрелы', ico: 'arrows' },
   { key: 'hasFishingRod', name: 'Удочка', ico: 'hasFishingRod' },
   { key: 'hasBoat', name: 'Деревянная Лодка', ico: 'hasBoat' },
-  { key: 'seeds', name: 'Семена и Саженцы', ico: 'seeds' },
+  { key: 'seed_wheat', name: 'Семена пшеницы', ico: 'seed_wheat' },
+  { key: 'seed_carrot', name: 'Семена моркови', ico: 'seed_carrot' },
+  { key: 'seed_pumpkin', name: 'Семена тыквы', ico: 'seed_pumpkin' },
+  { key: 'seed_strawberry', name: 'Семена клубники', ico: 'seed_strawberry' },
+  { key: 'seed_berry', name: 'Семена ягод', ico: 'seed_berry' },
+  { key: 'seed_oak', name: 'Жёлудь (Дуб)', ico: 'seed_oak' },
+  { key: 'seed_pine', name: 'Саженец сосны', ico: 'seed_pine' },
+  { key: 'seed_winter_pine', name: 'Саженец ели', ico: 'seed_winter_pine' },
+  { key: 'seed_palm', name: 'Саженец пальмы', ico: 'seed_palm' },
   { key: 'wheat', name: 'Пшеница', ico: 'wheat' },
   { key: 'carrot', name: 'Морковь', ico: 'carrot' },
   { key: 'pumpkin', name: 'Тыква', ico: 'pumpkin' },
@@ -2032,7 +2064,10 @@ function createDefaultState() {
     activeRaidEnemies: [],
     activeExpedition: null,
     obsidian: 0, diamond: 0, ruby: 0, mithril: 0,
-    seeds: 8, wheat: 3, carrot: 0, pumpkin: 0, strawberry: 0,
+    seeds: 0,
+    seed_wheat: 6, seed_carrot: 3, seed_pumpkin: 0, seed_strawberry: 0,
+    seed_berry: 2, seed_oak: 2, seed_pine: 0, seed_winter_pine: 0, seed_palm: 0,
+    wheat: 3, carrot: 0, pumpkin: 0, strawberry: 0,
     milk: 0, truffle: 0, rawMeat: 0, rawFish: 0,
     bread: 3, cookedMeat: 0, cheese: 0, meatCarrots: 0, pumpkinSoup: 0, strawberryPie: 0, cookedFish: 0,
     torches: 4, medkits: 1, arrows: 0, hasBow: 0, hasFishingRod: 0, hasBoat: 0,
@@ -2306,7 +2341,7 @@ function getBaseProductionRates() {
   const guardianMult = (typeof OnlineClient !== 'undefined' && OnlineClient.profile?.isGuardian) ? 1.15 : 1.0;
   const totalMult = prodMult * starMult * econTechMult * guardianMult;
   scenes.world.buildings.forEach(b => {
-    if (b.isConstructing) return;
+    if (b.isConstructing || b.isDamaged) return;
     const def = BUILDINGS_CATALOG[b.type];
     if (!def || !Array.isArray(def.productionPerMin)) return;
     const lv = Math.max(1, b.level || 1);
@@ -2403,6 +2438,14 @@ function loadGameProgress(showToast = false) {
     state.ownedMounts = { ...fresh.ownedMounts, ...(data.state.ownedMounts || {}) };
     state.starsPurchases = { ...fresh.starsPurchases, ...(data.state.starsPurchases || {}) };
     state.baseProdAcc = { ...fresh.baseProdAcc, ...(data.state.baseProdAcc || {}) };
+    // Миграция старых универсальных семян в раздельные семена пшеницы
+    if ((state.seeds || 0) > 0) {
+      state.seed_wheat = (state.seed_wheat || 0) + state.seeds;
+      state.seeds = 0;
+    }
+    if (Array.isArray(state.hotbarConfig)) {
+      state.hotbarConfig = state.hotbarConfig.map(s => s === 'seeds' ? 'seed_wheat' : s);
+    }
     if (!Array.isArray(state.baseSlots) || state.baseSlots.length === 0) {
       if (typeof createInitialBaseSlots === 'function') state.baseSlots = createInitialBaseSlots();
     }

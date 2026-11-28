@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@500;700;900&family=Noto+Sans+Devanagari:wght@500;700;900&family=Vazirmatn:wght@500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -44,12 +44,16 @@
         <div class="res-caps-group" id="hudResCaps"></div>
       </div>
 
-      <div class="quest-box" id="questBox">
+      <div class="quest-box" id="questBox" onclick="toggleQuestCollapse()" title="Tap to collapse/expand">
         <span class="q-badge" id="questStepBadge">1/8</span>
-        <span id="questText" data-i18n="hud.loading">Загрузка...</span>
+        <span class="quest-text-line" id="questText" data-i18n="hud.loading">Загрузка...</span>
+        <span class="q-toggle">▾</span>
       </div>
 
       <div class="buffs-row" id="activeBuffsRow"></div>
+
+      <!-- Компактная плашка активной кооперативной комнаты (до 3 друзей) -->
+      <div class="coop-corner-hud" id="coopCornerHud" style="display:none;"></div>
 
       <!-- Полупрозрачная подсказка клавиш для ПК -->
       <div class="pc-hotkey-hint" id="pcHotkeyHint"></div>
@@ -57,28 +61,15 @@
 
     <div class="hud-right-col">
       <div class="top-btn-row">
-        <button class="hud-btn tp-btn" id="btnTeleportHome" style="display:none;" onclick="useReturnStone()"><span class="res-icon-wrap"><img src="assets/return_stone.png" alt="" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;"></span> <span data-i18n="hud.btn_tp">В город</span></button>
+        <button class="hud-btn tp-btn" id="btnTeleportHome" style="display:none;" onclick="useReturnStone()"><span class="res-icon-wrap"><img src="assets/return_stone.png" alt="" style="width:15px;height:15px;object-fit:contain;vertical-align:middle;"></span> <span data-i18n="hud.btn_tp">В город</span></button>
         <button class="hud-btn mount-btn" id="btnMountToggle" style="display:none;" onclick="toggleMountRide()" data-i18n="hud.btn_mount">🐎 Верхом</button>
-        <button class="hud-btn boat-btn" id="btnBoatToggle" style="display:none;" onclick="toggleBoatRide()" data-i18n="hud.btn_boat">⛵ Лодка</button>
         <button class="hud-btn exit-tower-btn" id="btnExitTower" style="display:none;" onclick="toggleClimbTower()" data-i18n="hud.btn_exit_tower">⬇️ Слезть</button>
-        <button class="hud-btn base-btn" id="btnBase" onclick="openBasePanel('overview')" data-i18n="hud.btn_base">🏰 База</button>
-        <button class="hud-btn tech-btn" id="btnTech" onclick="togglePanel('tech')" data-i18n="hud.btn_tech">🔬 Архив</button>
-        <button class="hud-btn citadel-btn" id="btnCitadel" onclick="togglePanel('citadel')" data-i18n="hud.btn_citadel">🏰 Цитадель</button>
-        <button class="hud-btn pass-btn" id="btnPass" onclick="togglePanel('pass')" data-i18n="hud.btn_pass">🎫 Пропуск</button>
-        <button class="hud-btn boss-btn" id="btnBoss" onclick="togglePanel('boss')" data-i18n="hud.btn_boss">🐉 Босс</button>
-        <button class="hud-btn pvp-btn" id="btnPvp" onclick="togglePanel('pvp')" data-i18n="hud.btn_pvp">⚔️ PvP</button>
-        <button class="hud-btn stars-btn" id="btnStars" onclick="togglePanel('stars')" data-i18n="hud.btn_stars">⭐ Лавка</button>
-        <button class="hud-btn" id="btnWar" onclick="togglePanel('war')" data-i18n="hud.btn_war">⚔️ Армия и Племена</button>
-        <button class="hud-btn" id="btnPets" onclick="togglePanel('pets')" data-i18n="hud.btn_pets">🐾 Питомцы</button>
-        <button class="hud-btn" id="btnClan" onclick="togglePanel('clan')" data-i18n="hud.btn_clan">🚩 Клан</button>
-        <button class="hud-btn" id="btnDaily" onclick="togglePanel('daily')" data-i18n="hud.btn_daily">🎁 Награды</button>
-        <button class="hud-btn" id="btnSocial" onclick="togglePanel('social')" data-i18n="hud.btn_social">🏆 Рейтинг</button>
-        <button class="hud-btn" id="btnInventory" onclick="openInventoryModal()" data-i18n="hud.btn_inventory">🎒 Инвентарь</button>
-        <button class="hud-btn" id="btnCraft" onclick="togglePanel('craft')" data-i18n="hud.btn_craft">⚒️ Крафт</button>
         <button class="hud-btn" id="btnBuild" onclick="openBuildCatalog()" data-i18n="hud.btn_build">🏗️ Строить</button>
+        <button class="hud-btn stars-btn" id="btnStars" onclick="togglePanel('stars')" data-i18n="hud.btn_stars">⭐ Лавка</button>
+        <button class="hud-btn coop-btn" id="btnCoop" onclick="togglePanel('coop')" data-i18n="hud.btn_coop">🤝 Совместная игра</button>
         <button class="hud-btn sound-btn" id="btnHudSound" onclick="toggleGameSound()" data-i18n-title="hud.btn_sound_title" title="Включить или выключить звук">🔊</button>
-        <button class="hud-btn lang-btn" id="btnLangToggle" onclick="cycleGameLanguage()" data-i18n-title="hud.btn_lang_title" title="Переключить язык (RU / UA / EN)">🌐 RU</button>
-        <button class="hud-btn" id="btnMenu" onclick="togglePanel('menu')" data-i18n="hud.btn_menu">⚙️ Меню</button>
+        <button class="hud-btn lang-btn" id="btnLangToggle" onclick="cycleGameLanguage()" data-i18n-title="hud.btn_lang_title" title="Переключить язык">🌐 RU</button>
+        <button class="hud-btn" id="btnMenu" onclick="togglePanel('menu')"><span data-i18n="hud.btn_menu">⚙️ Меню</span><span class="unread-dot" id="btnMenuUnreadDot" style="display:none;"></span></button>
       </div>
 
       <div class="minimap-box" id="minimapBox" onclick="toggleMinimapExpand()" data-i18n-title="hud.map_expand_title" title="Нажмите, чтобы увеличить карту">
@@ -130,20 +121,26 @@
     <button class="sap-btn" id="btnDrillRefill" onclick="EndgameSystem.refillDrillEnergy()" data-i18n="mine.refill_btn">⚡ +50 (1/день)</button>
   </div>
 
-  <!-- НИЖНЯЯ ПАНЕЛЬ: СТРОГО ПО ЦЕНТРУ СНИЗУ (ДЖОЙСТИК, 7 СЛОТОВ + РЮКЗАК, ПРЫЖОК И ДЕЙСТВИЕ) -->
+  <!-- НИЖНЯЯ ПАНЕЛЬ УПРАВЛЕНИЯ: 3 ПРИЖАТЫЕ К КРАЯМ ЗОНЫ С УЧЁТОМ SAFE-AREA -->
   <div class="hud-bottom" id="hudBottom">
-    <div class="joystick-zone" id="joystickZone">
-      <div class="joystick-knob" id="joystickKnob"></div>
+    <div class="hud-joy-anchor">
+      <div class="joystick-zone" id="joystickZone">
+        <div class="joystick-knob" id="joystickKnob"></div>
+      </div>
     </div>
 
-    <div class="hotbar" id="hotbarContainer"></div>
+    <div class="hud-hotbar-anchor">
+      <div class="hotbar" id="hotbarContainer"></div>
+    </div>
 
-    <div class="action-cluster">
-      <button class="act-btn jump" id="jumpBtn" data-i18n-title="hud.jump_title" title="Прыжок (Пробел)" aria-label="Jump"></button>
-      <button class="act-btn primary" id="mainActionBtn" data-i18n-title="hud.action_title" title="Действие (ЛКМ / Enter)">
-        <span id="actBtnIcon"></span>
-        <span class="act-lbl" id="actBtnText" data-i18n="tool.axe">Топор</span>
-      </button>
+    <div class="hud-act-anchor">
+      <div class="action-cluster">
+        <button class="act-btn jump" id="jumpBtn" data-i18n-title="hud.jump_title" title="Прыжок (Пробел)" aria-label="Jump"></button>
+        <button class="act-btn primary" id="mainActionBtn" data-i18n-title="hud.action_title" title="Действие (ЛКМ / Enter)">
+          <span id="actBtnIcon"></span>
+          <span class="act-lbl" id="actBtnText" data-i18n="tool.axe">Топор</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -386,11 +383,80 @@
     </div>
   </div>
 
-  <!-- МЕНЮ ИГРЫ (СОХРАНЕНИЕ, ЗВУК, ЯЗЫК, ИМЯ, ПОДСКАЗКИ, НАСТРОЙКА КЛАВИШ) -->
+  <!-- МЕНЮ ИГРЫ: ХАБ РАЗДЕЛОВ + НАСТРОЙКИ -->
   <div class="overlay-panel" id="menuPanel">
     <div class="panel-header">
       <span data-i18n="panel.menu.title">⚙️ Меню и Настройки</span>
       <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+
+    <div class="menu-id-strip">
+      <div>
+        <span style="font-size:10px; color:#cbd5e1;" data-i18n="menu.hub.your_id">Ваш профиль:</span>
+        <b class="ltr-num" id="menuPublicIdText" style="color:#fde047; margin-inline-start:5px;">#10000</b>
+      </div>
+      <button type="button" class="tribe-btn blue" onclick="SocialCoop.copyMyPublicId()">📋 <span data-i18n="friends.copy_id">Копировать #ID</span></button>
+    </div>
+
+    <div class="storage-col-head" style="color:#fde68a; margin-bottom:6px;" data-i18n="menu.hub.head">🧭 Разделы Долины</div>
+    <div class="menu-hub-grid">
+      <button type="button" class="menu-hub-tile friends-tile" onclick="togglePanel('friends')">
+        <span class="hub-ico">👥</span>
+        <span class="hub-lbl" data-i18n="menu.hub.friends">Друзья</span>
+        <span class="unread-badge" id="menuFriendsBadge" style="display:none;">0</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="openBasePanel('overview')">
+        <span class="hub-ico">🏰</span>
+        <span class="hub-lbl" data-i18n="hud.btn_base">База</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel(null); openInventoryModal();">
+        <span class="hub-ico">🎒</span>
+        <span class="hub-lbl" data-i18n="hud.btn_inventory">Инвентарь</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('craft')">
+        <span class="hub-ico">⚒️</span>
+        <span class="hub-lbl" data-i18n="hud.btn_craft">Крафт</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('war')">
+        <span class="hub-ico">⚔️</span>
+        <span class="hub-lbl" data-i18n="hud.btn_war">Армия и Племена</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('tech')">
+        <span class="hub-ico">🔬</span>
+        <span class="hub-lbl" data-i18n="hud.btn_tech">Архив</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('citadel')">
+        <span class="hub-ico">👑</span>
+        <span class="hub-lbl" data-i18n="hud.btn_citadel">Цитадель</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('pass')">
+        <span class="hub-ico">🎫</span>
+        <span class="hub-lbl" data-i18n="hud.btn_pass">Пропуск</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('boss')">
+        <span class="hub-ico">🐉</span>
+        <span class="hub-lbl" data-i18n="hud.btn_boss">Босс</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('pvp')">
+        <span class="hub-ico">🛡️</span>
+        <span class="hub-lbl" data-i18n="hud.btn_pvp">PvP</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('pets')">
+        <span class="hub-ico">🐾</span>
+        <span class="hub-lbl" data-i18n="hud.btn_pets">Питомцы</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('clan')">
+        <span class="hub-ico">🚩</span>
+        <span class="hub-lbl" data-i18n="hud.btn_clan">Клан</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('daily')">
+        <span class="hub-ico">🎁</span>
+        <span class="hub-lbl" data-i18n="hud.btn_daily">Награды</span>
+      </button>
+      <button type="button" class="menu-hub-tile" onclick="togglePanel('social')">
+        <span class="hub-ico">🏆</span>
+        <span class="hub-lbl" data-i18n="hud.btn_social">Рейтинг</span>
+      </button>
     </div>
 
     <div class="lang-settings-box">
@@ -580,6 +646,24 @@
     <div id="citadelPanelBody"></div>
   </div>
 
+  <!-- ПАНЕЛЬ СОВМЕСТНОЙ ИГРЫ (КООПЕРАТИВ ДО 3 ДРУЗЕЙ) -->
+  <div class="overlay-panel" id="coopPanel">
+    <div class="panel-header">
+      <span data-i18n="coop.panel_title">🤝 Совместная игра (до 3 друзей)</span>
+      <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+    <div id="coopPanelBody"></div>
+  </div>
+
+  <!-- ПАНЕЛЬ ДРУЗЕЙ ПО #ID, ЛИЧНЫХ СМС И ПОДАРКОВ -->
+  <div class="overlay-panel" id="friendsPanel">
+    <div class="panel-header">
+      <span data-i18n="friends.panel_title">👥 Друзья, Личные сообщения и Подарки</span>
+      <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+    <div id="friendsPanelBody"></div>
+  </div>
+
   <!-- ДИАЛОГИ С NPC -->
   <div class="dialog-modal" id="dialogModal">
     <div class="dlg-name" id="dlgName">NPC</div>
@@ -587,13 +671,14 @@
     <div class="dlg-btns" id="dlgBtns"></div>
   </div>
 
-  <script src="i18n.js?v=10"></script>
-  <script src="i18n_extra.js?v=10"></script>
-  <script src="config.js?v=10"></script>
-  <script src="sound_manager.js?v=10"></script>
-  <script src="world.js?v=10"></script>
-  <script src="endgame.js?v=10"></script>
-  <script src="game.js?v=10"></script>
-  <script src="online.js?v=10"></script>
+  <script src="i18n.js?v=11"></script>
+  <script src="i18n_extra.js?v=11"></script>
+  <script src="config.js?v=11"></script>
+  <script src="sound_manager.js?v=11"></script>
+  <script src="world.js?v=11"></script>
+  <script src="endgame.js?v=11"></script>
+  <script src="social_coop.js?v=11"></script>
+  <script src="game.js?v=11"></script>
+  <script src="online.js?v=11"></script>
 </body>
 </html>

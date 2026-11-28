@@ -159,6 +159,11 @@ const OnlineClient = {
     }
 
     await this.connectSocket();
+    if (typeof SocialCoop !== 'undefined') {
+      SocialCoop.bindSocketEvents(this.socket);
+      SocialCoop.refreshFriends();
+      SocialCoop.checkCoopDeepLink();
+    }
     await this.refreshMyClan();
     this.scheduleSync(true);
     this.updateOnlineBadge();

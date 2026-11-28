@@ -221,22 +221,27 @@ function carveStraightRavine(w, x1, y1, x2, y2, biome) {
   const start = isVert ? Math.min(y1, y2) : Math.min(x1, x2);
   const end = isVert ? Math.max(y1, y2) : Math.max(x1, x2);
 
+  // Широкий разлом/овраг: 3 клетки в ширину (физический хитбокс + визуальная ширина 3–4 клетки!)
   for (let v = start; v <= end; v++) {
-    const x = isVert ? x1 : v, y = isVert ? v : y1;
-    if (x < 22 || x >= w.w - 22 || y < 12 || y >= w.h - 22) continue;
-    const g = w.ground[y][x];
-    if (g === 2 || g === 5 || g === 14) continue;
-    if (x >= 180 && x <= 240 && y >= 122 && y <= 178) continue;
-    if (y > 198 && x >= 205) continue;
-
     let part = 'mid';
     if (v === start) part = isVert ? 'end_up' : 'end_left';
     else if (v === end) part = isVert ? 'end_down' : 'end_right';
 
-    const key = `${x},${y}`;
-    if (w.ravines[key]) w.ravines[key] = { dir: isVert ? 'v' : 'h', part: 'fork', biome };
-    else w.ravines[key] = { dir: isVert ? 'v' : 'h', part, biome };
-    w.ground[y][x] = 12;
+    for (let lat = -1; lat <= 1; lat++) {
+      const x = isVert ? (x1 + lat) : v;
+      const y = isVert ? v : (y1 + lat);
+      if (x < 22 || x >= w.w - 22 || y < 12 || y >= w.h - 22) continue;
+      const g = w.ground[y][x];
+      if (g === 2 || g === 5 || g === 14) continue;
+      if (x >= 180 && x <= 240 && y >= 122 && y <= 178) continue;
+      if (y > 198 && x >= 205) continue;
+
+      const key = `${x},${y}`;
+      const lane = lat === -1 ? 'left' : (lat === 1 ? 'right' : 'center');
+      if (w.ravines[key]) w.ravines[key] = { dir: isVert ? 'v' : 'h', part: 'fork', biome, lane };
+      else w.ravines[key] = { dir: isVert ? 'v' : 'h', part, biome, lane };
+      w.ground[y][x] = 12;
+    }
   }
 }
 

@@ -250,6 +250,44 @@ db.exec(`
     assault_damage INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (season_num, clan_id)
   );
+
+  CREATE TABLE IF NOT EXISTS friendships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester_id TEXT NOT NULL,
+    addressee_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(requester_id, addressee_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_friendships_req ON friendships(requester_id, status);
+  CREATE INDEX IF NOT EXISTS idx_friendships_addr ON friendships(addressee_id, status);
+
+  CREATE TABLE IF NOT EXISTS private_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id TEXT NOT NULL,
+    receiver_id TEXT NOT NULL,
+    sender_name TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_pm_pair ON private_messages(sender_id, receiver_id, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_pm_unread ON private_messages(receiver_id, is_read);
+
+  CREATE TABLE IF NOT EXISTS friend_gifts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id TEXT NOT NULL,
+    receiver_id TEXT NOT NULL,
+    sender_name TEXT NOT NULL DEFAULT '',
+    gift_kind TEXT NOT NULL DEFAULT 'daily_free',
+    reward_json TEXT NOT NULL DEFAULT '{}',
+    utc_date TEXT NOT NULL DEFAULT '',
+    claimed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_fgifts_recv ON friend_gifts(receiver_id, claimed);
+  CREATE INDEX IF NOT EXISTS idx_fgifts_daily ON friend_gifts(sender_id, utc_date);
 `);
 
 // Мягкая миграция колонок для уже существующих БД (без потери прогресса)
@@ -288,7 +326,8 @@ const EXTRA_PLAYER_COLS = [
   "tech_levels_json TEXT NOT NULL DEFAULT '{\"economy\":0,\"engineering\":0,\"military\":0}'",
   "tech_research_json TEXT NOT NULL DEFAULT '{}'",
   "return_stone_owned INTEGER NOT NULL DEFAULT 0",
-  "telegram_id TEXT DEFAULT NULL"
+  "telegram_id TEXT DEFAULT NULL",
+  "public_id TEXT DEFAULT NULL"
 ];
 for (const colDef of EXTRA_PLAYER_COLS) {
   try { db.exec(`ALTER TABLE players ADD COLUMN ${colDef}`); } catch {}
@@ -620,18 +659,35 @@ function authenticateCredentials({ initData, telegramId, telegramUser, guestId, 
   return null;
 }
 
+function generateUniquePublicId() {
+  for (let i = 0; i < 40; i++) {
+    const num = 10000 + Math.floor(Math.random() * 89999);
+    const code = `#${num}`;
+    const exists = db.prepare('SELECT user_id FROM players WHERE public_id = ?').get(code);
+    if (!exists) return code;
+  }
+  return `#${Date.now().toString().slice(-6)}`;
+}
+
 function ensurePlayerRow(auth) {
   const now = Date.now();
   const tgIdVal = auth.telegramId || (String(auth.userId).startsWith('tg_') ? String(auth.userId).slice(3) : null);
   let row = db.prepare('SELECT * FROM players WHERE user_id = ?').get(auth.userId);
   if (!row) {
+    const pubId = generateUniquePublicId();
     const defRes = { gold: 90, wood: 36, stone: 28, coal: 48, iron: 24, steel: 0, provisions: 36, parts: 0, blueprints: 0, speedups: 3 };
     db.prepare(`
-      INSERT INTO players (user_id, telegram_id, name, username, lang, furnace_lv, xp, level, resources_json, created_at, last_seen, last_visit_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)
-    `).run(auth.userId, tgIdVal, auth.name, auth.username || '', auth.lang || 'ru', JSON.stringify(defRes), now, now, now, now);
+      INSERT INTO players (user_id, telegram_id, public_id, name, username, lang, furnace_lv, xp, level, resources_json, created_at, last_seen, last_visit_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)
+    `).run(auth.userId, tgIdVal, pubId, auth.name, auth.username || '', auth.lang || 'ru', JSON.stringify(defRes), now, now, now, now);
     row = db.prepare('SELECT * FROM players WHERE user_id = ?').get(auth.userId);
   } else {
+    let pubId = row.public_id;
+    if (!pubId) {
+      pubId = generateUniquePublicId();
+      db.prepare('UPDATE players SET public_id = ? WHERE user_id = ?').run(pubId, auth.userId);
+      row.public_id = pubId;
+    }
     db.prepare("UPDATE players SET last_seen = ?, telegram_id = COALESCE(telegram_id, ?), username = COALESCE(NULLIF(?, ''), username) WHERE user_id = ?")
       .run(now, tgIdVal, auth.username || '', auth.userId);
   }
@@ -847,6 +903,8 @@ function serializePlayerPublic(row) {
   const guardianClanId = getGuardianClanId();
   return {
     userId: row.user_id,
+    publicId: row.public_id || '#10000',
+    telegramId: row.telegram_id || null,
     name: row.name,
     username: row.username || '',
     lang: normalizeLang(row.lang),
@@ -916,7 +974,7 @@ app.use('/sounds', express.static(path.join(PROJECT_ROOT, 'sounds'), { maxAge: '
 
 const PUBLIC_FILES = new Set([
   'index.html', 'style.css', 'i18n.js', 'i18n_extra.js',
-  'config.js', 'sound_manager.js', 'world.js', 'game.js', 'endgame.js', 'online.js'
+  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'game.js', 'online.js'
 ]);
 app.get('/', (req, res) => res.sendFile(path.join(CLIENT_ROOT, 'index.html')));
 app.get('/:file', (req, res, next) => {
@@ -2213,6 +2271,304 @@ app.post('/api/citadel/dev-toggle', requireAuth, (req, res) => {
 });
 
 // =========================================================================
+// 10C. ДРУЗЬЯ ПО УНИКАЛЬНОМУ #ID, ЛИЧНЫЕ СООБЩЕНИЯ (СМС) И ПОДАРКИ
+// =========================================================================
+const FRIEND_GIFT_CATALOG = {
+  daily_free: { label: 'Daily Pack', free: true,  reward: { gold: 45, bread: 2 } },
+  coins:      { label: 'Coins',      free: false, cost: { gold: 50 },            reward: { gold: 60 } },
+  food:       { label: 'Food',       free: false, cost: { bread: 2 },            reward: { bread: 3, cookedMeat: 1 } },
+  steel:      { label: 'Steel',      free: false, cost: { steel: 8 },            reward: { steel: 10 } },
+  crystal:    { label: 'Crystal',    free: false, cost: { energy_crystals: 1 },  reward: { energy_crystals: 1, gold: 40 } }
+};
+
+function areUsersFriends(u1, u2) {
+  const row = db.prepare(`
+    SELECT id FROM friendships
+    WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))
+  `).get(u1, u2, u2, u1);
+  return Boolean(row);
+}
+
+function buildFriendsPayload(userId) {
+  const me = db.prepare('SELECT user_id, public_id, name, username FROM players WHERE user_id = ?').get(userId);
+  const today = todayUtcKey();
+  const rels = db.prepare(`
+    SELECT * FROM friendships
+    WHERE requester_id = ? OR addressee_id = ?
+    ORDER BY updated_at DESC
+  `).all(userId, userId);
+
+  const friends = [];
+  const incomingRequests = [];
+  const outgoingRequests = [];
+
+  for (const r of rels) {
+    const otherId = r.requester_id === userId ? r.addressee_id : r.requester_id;
+    const other = db.prepare('SELECT user_id, public_id, name, username, furnace_lv, furnace_star, last_seen FROM players WHERE user_id = ?').get(otherId);
+    if (!other) continue;
+    if (r.status === 'accepted') {
+      const unread = db.prepare('SELECT COUNT(*) AS c FROM private_messages WHERE sender_id = ? AND receiver_id = ? AND is_read = 0').get(otherId, userId).c;
+      const giftedToday = db.prepare('SELECT id FROM friend_gifts WHERE sender_id = ? AND receiver_id = ? AND utc_date = ?').get(userId, otherId, today);
+      friends.push({
+        userId: other.user_id,
+        publicId: other.public_id || '#10000',
+        name: other.name,
+        username: other.username || '',
+        furnaceLv: other.furnace_lv,
+        furnaceStar: Number(other.furnace_star || 0),
+        isOnline: isUserOnline(other.user_id),
+        lastSeen: other.last_seen || 0,
+        unreadCount: Number(unread || 0),
+        giftedToday: Boolean(giftedToday)
+      });
+    } else if (r.addressee_id === userId) {
+      incomingRequests.push({
+        requestId: r.id,
+        userId: other.user_id,
+        publicId: other.public_id || '#10000',
+        name: other.name,
+        username: other.username || ''
+      });
+    } else {
+      outgoingRequests.push({
+        requestId: r.id,
+        userId: other.user_id,
+        publicId: other.public_id || '#10000',
+        name: other.name
+      });
+    }
+  }
+
+  const pendingGifts = db.prepare(`
+    SELECT id, sender_id, sender_name, gift_kind, reward_json, created_at
+    FROM friend_gifts WHERE receiver_id = ? AND claimed = 0
+    ORDER BY id DESC LIMIT 20
+  `).all(userId).map(g => ({ ...g, reward: safeJsonParse(g.reward_json, {}) }));
+
+  const giftsSentToday = db.prepare('SELECT COUNT(*) AS c FROM friend_gifts WHERE sender_id = ? AND utc_date = ?').get(userId, today).c;
+  const totalUnread = db.prepare('SELECT COUNT(*) AS c FROM private_messages WHERE receiver_id = ? AND is_read = 0').get(userId).c;
+
+  return {
+    myPublicId: me?.public_id || '#10000',
+    myName: me?.name || 'Герой',
+    friends,
+    incomingRequests,
+    outgoingRequests,
+    pendingGifts,
+    giftsSentToday: Number(giftsSentToday || 0),
+    maxGiftsPerDay: 5,
+    totalUnread: Number(totalUnread || 0)
+  };
+}
+
+app.get('/api/friends', requireAuth, (req, res) => {
+  res.json({ ok: true, data: buildFriendsPayload(req.auth.userId) });
+});
+
+app.post('/api/friends/request', requireAuth, (req, res) => {
+  const rawQ = String(req.body?.query || '').trim();
+  if (!rawQ) return res.status(400).json({ error: 'Enter player #ID' });
+  const normalizedHash = rawQ.startsWith('#') ? rawQ : (/^\d{4,7}$/.test(rawQ) ? `#${rawQ}` : rawQ);
+  const target = db.prepare(`
+    SELECT user_id, public_id, name FROM players
+    WHERE (public_id = ? OR user_id = ? OR LOWER(username) = LOWER(?))
+      AND user_id NOT LIKE 'npc_%'
+    LIMIT 1
+  `).get(normalizedHash, rawQ, rawQ.startsWith('@') ? rawQ : `@${rawQ}`);
+
+  if (!target) return res.status(404).json({ error: 'Player not found' });
+  if (target.user_id === req.auth.userId) return res.status(400).json({ error: 'Cannot add yourself' });
+
+  const existing = db.prepare(`
+    SELECT * FROM friendships
+    WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)
+  `).get(req.auth.userId, target.user_id, target.user_id, req.auth.userId);
+
+  const now = Date.now();
+  if (existing) {
+    if (existing.status === 'accepted') return res.status(400).json({ error: 'Already friends' });
+    if (existing.addressee_id === req.auth.userId) {
+      db.prepare("UPDATE friendships SET status = 'accepted', updated_at = ? WHERE id = ?").run(now, existing.id);
+      io.to(`user:${target.user_id}`).emit('friend:updated', { by: req.playerRow.name });
+      return res.json({ ok: true, autoAccepted: true, data: buildFriendsPayload(req.auth.userId) });
+    }
+    return res.status(400).json({ error: 'Request already sent' });
+  }
+
+  db.prepare(`
+    INSERT INTO friendships (requester_id, addressee_id, status, created_at, updated_at)
+    VALUES (?, ?, 'pending', ?, ?)
+  `).run(req.auth.userId, target.user_id, now, now);
+
+  io.to(`user:${target.user_id}`).emit('friend:request', {
+    fromUserId: req.auth.userId,
+    fromPublicId: req.playerRow.public_id,
+    fromName: req.playerRow.name
+  });
+  res.json({ ok: true, targetName: target.name, data: buildFriendsPayload(req.auth.userId) });
+});
+
+app.post('/api/friends/respond', requireAuth, (req, res) => {
+  const reqId = Number(req.body?.requestId || 0);
+  const accept = Boolean(req.body?.accept);
+  const row = db.prepare('SELECT * FROM friendships WHERE id = ? AND addressee_id = ?').get(reqId, req.auth.userId);
+  if (!row) return res.status(404).json({ error: 'Request not found' });
+
+  if (accept) {
+    db.prepare("UPDATE friendships SET status = 'accepted', updated_at = ? WHERE id = ?").run(Date.now(), reqId);
+    io.to(`user:${row.requester_id}`).emit('friend:updated', { acceptedBy: req.playerRow.name });
+  } else {
+    db.prepare('DELETE FROM friendships WHERE id = ?').run(reqId);
+  }
+  res.json({ ok: true, data: buildFriendsPayload(req.auth.userId) });
+});
+
+app.post('/api/friends/remove', requireAuth, (req, res) => {
+  const targetId = String(req.body?.friendUserId || '');
+  db.prepare(`
+    DELETE FROM friendships
+    WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)
+  `).run(req.auth.userId, targetId, targetId, req.auth.userId);
+  io.to(`user:${targetId}`).emit('friend:updated', {});
+  res.json({ ok: true, data: buildFriendsPayload(req.auth.userId) });
+});
+
+app.get('/api/dm/:friendUserId', requireAuth, (req, res) => {
+  const otherId = String(req.params.friendUserId || '');
+  if (!areUsersFriends(req.auth.userId, otherId)) return res.status(403).json({ error: 'Not friends' });
+  db.prepare('UPDATE private_messages SET is_read = 1 WHERE sender_id = ? AND receiver_id = ? AND is_read = 0')
+    .run(otherId, req.auth.userId);
+  const messages = db.prepare(`
+    SELECT id, sender_id, receiver_id, sender_name, text, is_read, created_at
+    FROM private_messages
+    WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+    ORDER BY id DESC LIMIT 60
+  `).all(req.auth.userId, otherId, otherId, req.auth.userId).reverse();
+  res.json({ ok: true, messages });
+});
+
+app.post('/api/dm/send', requireAuth, (req, res) => {
+  const toUserId = String(req.body?.toUserId || '');
+  const text = String(req.body?.text || '').trim().slice(0, 300);
+  if (!toUserId || !text) return res.status(400).json({ error: 'Invalid DM' });
+  if (!areUsersFriends(req.auth.userId, toUserId)) return res.status(403).json({ error: 'Not friends' });
+
+  const now = Date.now();
+  const info = db.prepare(`
+    INSERT INTO private_messages (sender_id, receiver_id, sender_name, text, is_read, created_at)
+    VALUES (?, ?, ?, ?, 0, ?)
+  `).run(req.auth.userId, toUserId, req.playerRow.name, text, now);
+
+  const msg = {
+    id: Number(info.lastInsertRowid),
+    sender_id: req.auth.userId,
+    receiver_id: toUserId,
+    sender_name: req.playerRow.name,
+    text,
+    is_read: 0,
+    created_at: now
+  };
+  io.to(`user:${toUserId}`).emit('dm:message', msg);
+  io.to(`user:${req.auth.userId}`).emit('dm:message', msg);
+  res.json({ ok: true, message: msg });
+});
+
+app.post('/api/friends/gift', requireAuth, (req, res) => {
+  const toUserId = String(req.body?.toUserId || '');
+  const giftKind = FRIEND_GIFT_CATALOG[req.body?.giftKind] ? req.body.giftKind : 'daily_free';
+  if (!areUsersFriends(req.auth.userId, toUserId)) return res.status(403).json({ error: 'Not friends' });
+
+  const today = todayUtcKey();
+  const totalToday = db.prepare('SELECT COUNT(*) AS c FROM friend_gifts WHERE sender_id = ? AND utc_date = ?').get(req.auth.userId, today).c;
+  if (totalToday >= 5) return res.status(400).json({ error: 'Daily gift limit reached (5/5)' });
+  const toFriendToday = db.prepare('SELECT id FROM friend_gifts WHERE sender_id = ? AND receiver_id = ? AND utc_date = ?').get(req.auth.userId, toUserId, today);
+  if (toFriendToday) return res.status(400).json({ error: 'Already sent a gift to this friend today' });
+
+  const spec = FRIEND_GIFT_CATALOG[giftKind];
+  const now = Date.now();
+  const ins = db.prepare(`
+    INSERT INTO friend_gifts (sender_id, receiver_id, sender_name, gift_kind, reward_json, utc_date, claimed, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+  `).run(req.auth.userId, toUserId, req.playerRow.name, giftKind, JSON.stringify(spec.reward), today, now);
+
+  io.to(`user:${toUserId}`).emit('friend:gift', {
+    id: Number(ins.lastInsertRowid),
+    senderName: req.playerRow.name,
+    giftKind,
+    reward: spec.reward
+  });
+  res.json({ ok: true, giftKind, cost: spec.cost || {}, data: buildFriendsPayload(req.auth.userId) });
+});
+
+app.post('/api/friends/gift/:id/claim', requireAuth, (req, res) => {
+  const giftId = Number(req.params.id || 0);
+  const gift = db.prepare('SELECT * FROM friend_gifts WHERE id = ? AND receiver_id = ? AND claimed = 0').get(giftId, req.auth.userId);
+  if (!gift) return res.status(404).json({ error: 'Gift not found or already claimed' });
+
+  db.prepare('UPDATE friend_gifts SET claimed = 1 WHERE id = ?').run(giftId);
+  const reward = safeJsonParse(gift.reward_json, {});
+  if (reward.energy_crystals) {
+    db.prepare('UPDATE players SET energy_crystals = energy_crystals + ? WHERE user_id = ?').run(Number(reward.energy_crystals), req.auth.userId);
+  }
+  res.json({ ok: true, reward, senderName: gift.sender_name, data: buildFriendsPayload(req.auth.userId) });
+});
+
+// =========================================================================
+// 10D. КООПЕРАТИВНЫЕ КОМНАТЫ ДО 3 ИГРОКОВ (coopRooms = new Map())
+// =========================================================================
+const coopRooms = new Map(); // code -> { code, hostUserId, hostName, members: Map<userId, { userId, publicId, name, socketId, x, y, facingLeft, anim, tool, scene, actionsCount }>, mapSnapshot, buildHelped: Set<string>, createdAt }
+const userToCoopCode = new Map(); // userId -> code
+
+function generateCoopCode() {
+  const digits = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  for (let t = 0; t < 30; t++) {
+    let tail = '';
+    for (let i = 0; i < 3; i++) tail += digits[Math.floor(Math.random() * digits.length)];
+    const code = `VAL-${tail}`;
+    if (!coopRooms.has(code)) return code;
+  }
+  return `VAL-${String(Date.now()).slice(-3)}`;
+}
+
+function serializeCoopMembers(room) {
+  return Array.from(room.members.values()).map(m => ({
+    userId: m.userId,
+    publicId: m.publicId,
+    name: m.name,
+    isHost: m.userId === room.hostUserId,
+    x: m.x,
+    y: m.y,
+    facingLeft: m.facingLeft,
+    anim: m.anim,
+    tool: m.tool,
+    scene: m.scene
+  }));
+}
+
+function removeUserFromCoop(userId, socket = null) {
+  const code = userToCoopCode.get(userId);
+  if (!code) return;
+  userToCoopCode.delete(userId);
+  const room = coopRooms.get(code);
+  if (!room) return;
+
+  if (socket) socket.leave(`coop:${code}`);
+
+  if (room.hostUserId === userId) {
+    // Хост вышел -> закрываем комнату и возвращаем гостей на их базы
+    for (const [mUid] of room.members) {
+      userToCoopCode.delete(mUid);
+    }
+    coopRooms.delete(code);
+    io.to(`coop:${code}`).emit('coop:closed', { code, reason: 'host_left' });
+  } else {
+    room.members.delete(userId);
+    io.to(`coop:${code}`).emit('coop:members', { code, hostUserId: room.hostUserId, members: serializeCoopMembers(room) });
+    io.to(`coop:${code}`).emit('coop:peerLeft', { userId });
+  }
+}
+
+// =========================================================================
 // 11. SOCKET.IO (ОНЛАЙН-УЧЁТ, КОМНАТЫ КЛАНОВ, ЧАТ, ПОДАРКИ, БОСС)
 // =========================================================================
 io.use((socket, next) => {
@@ -2294,7 +2650,169 @@ io.on('connection', socket => {
     io.to(`clan:${fresh.clan_id}`).emit('clan:chat:message', msg);
   });
 
+  // === SOCKET.IO: КООПЕРАТИВ ДО 3 ИГРОКОВ ===
+  socket.on('coop:create', (payload, ack) => {
+    removeUserFromCoop(auth.userId, socket);
+    const fresh = db.prepare('SELECT user_id, public_id, name FROM players WHERE user_id = ?').get(auth.userId);
+    const code = generateCoopCode();
+    const room = {
+      code,
+      hostUserId: auth.userId,
+      hostName: fresh?.name || auth.name,
+      members: new Map(),
+      mapSnapshot: payload?.mapSnapshot || {},
+      buildHelped: new Set(),
+      createdAt: Date.now()
+    };
+    room.members.set(auth.userId, {
+      userId: auth.userId,
+      publicId: fresh?.public_id || '#10000',
+      name: fresh?.name || auth.name,
+      socketId: socket.id,
+      x: Number(payload?.x || 0),
+      y: Number(payload?.y || 0),
+      facingLeft: false,
+      anim: 'idle',
+      tool: 'axe',
+      scene: 'world',
+      actionsCount: 0
+    });
+    coopRooms.set(code, room);
+    userToCoopCode.set(auth.userId, code);
+    socket.join(`coop:${code}`);
+    const out = { ok: true, code, hostUserId: room.hostUserId, hostName: room.hostName, members: serializeCoopMembers(room) };
+    if (typeof ack === 'function') ack(out);
+    io.to(`coop:${code}`).emit('coop:members', out);
+  });
+
+  socket.on('coop:join', (payload, ack) => {
+    const raw = String(payload?.code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const code = raw.startsWith('VAL-') ? raw : (raw.length === 3 ? `VAL-${raw}` : raw);
+    const room = coopRooms.get(code);
+    if (!room) {
+      if (typeof ack === 'function') ack({ ok: false, error: 'Room not found' });
+      return;
+    }
+    if (room.hostUserId !== auth.userId && room.members.size >= 3 && !room.members.has(auth.userId)) {
+      if (typeof ack === 'function') ack({ ok: false, error: 'Room is full (max 3 players)' });
+      return;
+    }
+    removeUserFromCoop(auth.userId, socket);
+    const fresh = db.prepare('SELECT user_id, public_id, name FROM players WHERE user_id = ?').get(auth.userId);
+    room.members.set(auth.userId, {
+      userId: auth.userId,
+      publicId: fresh?.public_id || '#10000',
+      name: fresh?.name || auth.name,
+      socketId: socket.id,
+      x: Number(payload?.x || 210.5 * 56),
+      y: Number(payload?.y || 152.8 * 44),
+      facingLeft: false,
+      anim: 'idle',
+      tool: 'axe',
+      scene: 'world',
+      actionsCount: 0
+    });
+    userToCoopCode.set(auth.userId, code);
+    socket.join(`coop:${code}`);
+    const members = serializeCoopMembers(room);
+    if (typeof ack === 'function') {
+      ack({ ok: true, code, hostUserId: room.hostUserId, hostName: room.hostName, members, mapSnapshot: room.mapSnapshot });
+    }
+    io.to(`coop:${code}`).emit('coop:members', { code, hostUserId: room.hostUserId, hostName: room.hostName, members });
+  });
+
+  socket.on('coop:leave', (_, ack) => {
+    removeUserFromCoop(auth.userId, socket);
+    if (typeof ack === 'function') ack({ ok: true });
+  });
+
+  socket.on('coop:mapSync', payload => {
+    const code = userToCoopCode.get(auth.userId);
+    const room = code ? coopRooms.get(code) : null;
+    if (!room || room.hostUserId !== auth.userId || !payload?.mapSnapshot) return;
+    room.mapSnapshot = payload.mapSnapshot;
+    socket.to(`coop:${code}`).emit('coop:mapUpdated', { mapSnapshot: room.mapSnapshot });
+  });
+
+  socket.on('coop:state', payload => {
+    const code = userToCoopCode.get(auth.userId);
+    const room = code ? coopRooms.get(code) : null;
+    if (!room) return;
+    const m = room.members.get(auth.userId);
+    if (!m) return;
+    m.x = Number(payload?.x || m.x);
+    m.y = Number(payload?.y || m.y);
+    m.facingLeft = Boolean(payload?.facingLeft);
+    m.anim = String(payload?.anim || 'idle').slice(0, 16);
+    m.tool = String(payload?.tool || 'axe').slice(0, 20);
+    m.scene = String(payload?.scene || 'world').slice(0, 16);
+    socket.to(`coop:${code}`).volatile.emit('coop:peerState', {
+      userId: m.userId,
+      name: m.name,
+      x: m.x,
+      y: m.y,
+      facingLeft: m.facingLeft,
+      anim: m.anim,
+      tool: m.tool,
+      scene: m.scene
+    });
+  });
+
+  socket.on('coop:action', (payload, ack) => {
+    const code = userToCoopCode.get(auth.userId);
+    const room = code ? coopRooms.get(code) : null;
+    if (!room) return;
+    const m = room.members.get(auth.userId);
+    if (!m) return;
+    const kind = String(payload?.kind || '');
+
+    // Помощь со стройкой хоста: -10 минут (1 раз на 1 здание от каждого друга)
+    if (kind === 'help_build') {
+      const bUid = String(payload?.targetUid || '');
+      const hKey = `${bUid}:${auth.userId}`;
+      if (!bUid || room.hostUserId === auth.userId || room.buildHelped.has(hKey)) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Already helped this building' });
+        return;
+      }
+      room.buildHelped.add(hKey);
+      io.to(`user:${room.hostUserId}`).emit('coop:hostAction', {
+        kind: 'help_build',
+        targetUid: bUid,
+        reduceSec: 600,
+        helperName: m.name
+      });
+      if (typeof ack === 'function') ack({ ok: true, reduceSec: 600 });
+      return;
+    }
+
+    // Совместная добыча / бой: ресурсы идут хосту, гость получает награду за каждые 10 действий (с суточным лимитом 10/день)
+    if (['chop', 'mine', 'hit_enemy'].includes(kind)) {
+      io.to(`user:${room.hostUserId}`).emit('coop:hostAction', {
+        kind,
+        targetUid: String(payload?.targetUid || ''),
+        dmg: Number(payload?.dmg || 5),
+        rewardRes: payload?.rewardRes || null,
+        helperName: m.name
+      });
+      let helperReward = null;
+      if (auth.userId !== room.hostUserId) {
+        m.actionsCount = (m.actionsCount || 0) + 1;
+        if (m.actionsCount >= 10) {
+          m.actionsCount = 0;
+          const usedToday = getDailyLimitUsed(auth.userId, 'coop:helper_bonus');
+          if (usedToday < 10) {
+            incrementDailyLimit(auth.userId, 'coop:helper_bonus', 1);
+            db.prepare('UPDATE players SET energy_crystals = energy_crystals + 1 WHERE user_id = ?').run(auth.userId);
+            helperReward = { energy_crystals: 1, gold: 25, xp: 30, usedToday: usedToday + 1, maxPerDay: 10 };
+          }
+        }
+      }
+      if (typeof ack === 'function') ack({ ok: true, actionsCount: m.actionsCount || 0, helperReward });
+    }
+  });
+
   socket.on('disconnect', () => {
+    removeUserFromCoop(auth.userId, socket);
     const set = activeSocketsByUser.get(auth.userId);
     if (set) {
       set.delete(socket.id);

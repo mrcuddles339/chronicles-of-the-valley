@@ -233,10 +233,20 @@ function drawAlignedRavineTile(octx, cur, x, y, gx, gy) {
   octx.save();
   octx.translate(gx + TILE_W / 2, gy + TILE_H / 2);
   if (angle !== 0) octx.rotate(angle);
+  // Широкий овраг (3–4 тайла шириной): полосы left/center/right растягиваются с мягким затемнением дна
+  const laneScaleX = info.lane === 'center' ? 1.24 : (info.lane ? 1.14 : 1.04);
   if (isHorizDraw) {
-    octx.drawImage(img, cropX, cropTop, srcW, srcH, -TILE_H / 2 - 2, -TILE_W / 2 - 2, TILE_H + 4, TILE_W + 4);
+    const dw = (TILE_H + 6) * laneScaleX;
+    const dh = TILE_W + 6;
+    octx.drawImage(img, cropX, cropTop, srcW, srcH, -dw / 2, -dh / 2, dw, dh);
   } else {
-    octx.drawImage(img, cropX, cropTop, srcW, srcH, -TILE_W / 2 - 2, -TILE_H / 2 - 2, TILE_W + 4, TILE_H + 4);
+    const dw = (TILE_W + 6) * laneScaleX;
+    const dh = TILE_H + 6;
+    octx.drawImage(img, cropX, cropTop, srcW, srcH, -dw / 2, -dh / 2, dw, dh);
+  }
+  if (info.lane === 'center') {
+    octx.fillStyle = 'rgba(10, 8, 6, 0.24)';
+    octx.fillRect(-TILE_W / 2 - 2, -TILE_H / 2 - 2, TILE_W + 4, TILE_H + 4);
   }
   octx.restore();
 }
@@ -736,6 +746,10 @@ function drawBuildingSprite(b, isGhost, interiorScale = null) {
       } else if (info.isTrap) {
         accent = '#fca5a5';
       }
+      if (b.isDamaged) {
+        sub = `💥 ${t('bld.damaged')}`;
+        accent = '#ef4444';
+      }
     } else if (b.type === 'hospital') {
       const injuredCnt = state.cityGuards.filter(g => (g.recoveringUntil || 0) > Date.now()).length;
       if (injuredCnt > 0) {
@@ -773,6 +787,15 @@ function drawBuildingSprite(b, isGhost, interiorScale = null) {
     }
 
     const labelY = y - (b.h >= 3 ? 28 : 16) * kScale;
+    if (b.isDamaged || (typeof b.hp === 'number' && typeof b.maxHp === 'number' && b.hp < b.maxHp)) {
+      const maxBhp = b.maxHp || getBuildingMaxHp(b);
+      const ratio = Math.max(0, Math.min(1, (b.hp || 0) / Math.max(1, maxBhp)));
+      const bw = Math.round(52 * kScale);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(Math.round(cx - bw / 2), Math.round(labelY + 12 * kScale), bw, 6);
+      ctx.fillStyle = b.isDamaged ? '#ef4444' : '#f97316';
+      ctx.fillRect(Math.round(cx - bw / 2 + 1), Math.round(labelY + 12 * kScale + 1), Math.round((bw - 2) * ratio), 4);
+    }
     drawNeatTag(cx, labelY, mainTitle, sub, accent);
   }
 
@@ -1159,8 +1182,8 @@ function drawCharacterSprite(ch, isPlayer, interiorScale = null) {
     ctx.restore();
   }
 
-  if (isPlayer && state.playerName && state.playerName !== 'Герой' && state.playerName !== 'Hero') {
-    drawNeatTag(x, y - 50 * kScale, state.playerName, '', '#fde047');
+  if (isPlayer) {
+    drawNeatTag(x, y - 50 * kScale, getHeroDisplayName(), '', '#fde047');
   } else if (!isPlayer && ch.name) {
     drawNeatTag(x, y - 48 * kScale, getNpcDisplayName(ch), getNpcRole(ch), '#fef08a');
   }
@@ -1542,6 +1565,7 @@ function renderGame() {
   queue.sort((a, b) => a.sortY - b.sortY);
   queue.forEach(item => item.draw());
 
+  if (typeof SocialCoop !== 'undefined') SocialCoop.drawRemotePeers(ctx);
   drawProjectiles();
   drawCombatEffects();
   if (state.buildModeActive) drawBuildPreview25D();
@@ -1660,6 +1684,10 @@ function drawFloatingTexts(interiorScale = null) {
 function updatePlayerNameUI() {
   const el = document.getElementById('playerNameBadge');
   if (el) el.textContent = '👤 ' + getHeroDisplayName();
+  const pid = (typeof SocialCoop !== 'undefined' && SocialCoop.friendsData?.myPublicId)
+    || (typeof OnlineClient !== 'undefined' && OnlineClient.profile?.publicId) || '';
+  const pidEl = document.getElementById('menuPublicIdText');
+  if (pidEl && pid) pidEl.textContent = `${pid} · ${getHeroDisplayName()}`;
 }
 
 function openNameModal() {
@@ -1897,7 +1925,8 @@ function shootPlayerArrow(targetX = null, targetY = null) {
     const pool = isMineScene()
       ? (state.mineMonsters[state.scene] || [])
       : [
-          ...state.tribeUnits.filter(u => state.tribes.find(t => t.id === u.tribeId)?.status !== 'ally'),
+          ...(state.activeRaidEnemies || []),
+          ...state.tribeUnits,
           ...state.animals.filter(a => !a.tamed)
         ];
     pool.forEach(en => {
@@ -2046,6 +2075,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
 
   if (slot === 'bow') { shootPlayerArrow(clickWx, clickWy); return; }
   if (slot === 'fishing_rod') { startFishingMiniGame(); return; }
+  if (slot === 'boat_item' || slot === 'hasBoat') { toggleBoatRide(); return; }
 
   // Если в руке Карта Сокровищ — сразу открываем её!
   if (slot === 'treasureMaps' && state.treasureMaps > 0) {
@@ -2089,6 +2119,14 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       const distToDoor = Math.hypot(player.x - doorX, player.y - doorY);
       const distToCenter = Math.hypot(player.x - (clickedBaseBld.tx + clickedBaseBld.w / 2) * TILE_W, player.y - (clickedBaseBld.ty + clickedBaseBld.h / 2) * TILE_H);
       const triggerBld = () => {
+        if (typeof SocialCoop !== 'undefined' && SocialCoop.isGuest && isBuildingUnderConstruction(clickedBaseBld)) {
+          SocialCoop.helpHostBuilding(clickedBaseBld.uid);
+          return;
+        }
+        if (clickedBaseBld.isDamaged) {
+          openBaseBuildingModal(clickedBaseBld.uid);
+          return;
+        }
         if (clickedBaseBld.type === 'tech_archive' && !clickedBaseBld.isConstructing) {
           togglePanel('tech');
           return;
@@ -2405,18 +2443,20 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
   }
 
   const hungerMult = getHungerFactor();
+  const isMeleeWeapon = (slot === 'sword' || slot === 'axe');
+  const meleeTier = slot === 'axe' ? Math.max(1, (state.axeTier || 1) * 0.85) : (state.swordTier || 1);
 
-  // 14) Ближний бой в Шахте
+  // 14) Ближний бой в Шахте (Меч ИЛИ Топор!)
   if (isMineScene()) {
     const monsters = state.mineMonsters[state.scene] || [];
     for (let i = monsters.length - 1; i >= 0; i--) {
       const m = monsters[i];
       if (Math.hypot(player.x - m.x, player.y - m.y) < 90) {
-        if (slot !== 'sword') { addFloatingText(m.x, m.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
+        if (!isMeleeWeapon) { addFloatingText(m.x, m.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
         spendHunger(0.35);
         SoundEngine.playHitAnimal();
         const isCrit = Math.random() < getSkillLevel('w_crit') * 0.15;
-        let dmg = Math.max(3, Math.round(5.5 * state.swordTier * hungerMult));
+        let dmg = Math.max(3, Math.round(5.5 * meleeTier * hungerMult));
         if (isCrit) dmg *= 2;
         m.hp -= dmg;
         if (m.hp <= 0) {
@@ -2437,19 +2477,23 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     }
   }
 
-  // 15) Ближний бой с воинами племён и охота
+  // 15) Ближний бой с воинами племён, рейдерами и охота (Меч ИЛИ Топор!)
   if (state.scene === 'world') {
-    // Ближний бой игрока с врагами волны набега
     for (let i = (state.activeRaidEnemies || []).length - 1; i >= 0; i--) {
       const re = state.activeRaidEnemies[i];
       if (Math.hypot(player.x - re.x, player.y - re.y) < 90) {
-        if (slot !== 'sword') { addFloatingText(re.x, re.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
+        if (!isMeleeWeapon) { addFloatingText(re.x, re.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
         spendHunger(0.32);
         SoundEngine.playHitAnimal();
         const isCrit = Math.random() < getSkillLevel('w_crit') * 0.15;
-        let dmg = Math.max(4, Math.round(6 * state.swordTier * hungerMult));
+        let dmg = Math.max(4, Math.round(6 * meleeTier * hungerMult));
         if (isCrit) dmg *= 2;
-        damageRaidEnemy(i, dmg, null, isCrit);
+        if (typeof SocialCoop !== 'undefined' && SocialCoop.isGuest) {
+          SocialCoop.notifyCoopGuestAction('hit_enemy', re.uid, dmg);
+          addFloatingText(re.x, re.y - 30, `🤝 -${dmg}`, '#67e8f9');
+        } else {
+          damageRaidEnemy(i, dmg, null, isCrit);
+        }
         return;
       }
     }
@@ -2458,23 +2502,30 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       const u = state.tribeUnits[i];
       if (Math.hypot(player.x - u.x, player.y - u.y) < 88) {
         const tr = state.tribes.find(t => t.id === u.tribeId);
-        if (tr && tr.status === 'ally') { addFloatingText(u.x, u.y - 34, t('msg.ally_no_hit'), '#6ee7b7'); return; }
-        if (slot !== 'sword') { addFloatingText(u.x, u.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
+        if (!isMeleeWeapon) { addFloatingText(u.x, u.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
+        // Атака по ЛЮБОМУ нейтральному или союзному племени мгновенно переводит его в войну и вызывает контратаку!
         if (tr && tr.status !== 'war') {
-          tr.status = 'war'; tr.relation = Math.min(tr.relation - 45, -50);
-          state.reputation = Math.max(-100, (state.reputation || 0) - 8);
+          const wasAlly = tr.status === 'ally';
+          tr.status = 'war'; tr.relation = -75;
+          state.reputation = Math.max(-100, (state.reputation || 0) - (wasAlly ? 22 : 10));
           SoundEngine.playAlert();
-          addFloatingText(u.x, u.y - 52, t('msg.tribe_war_declared', { name: getTribeName(tr) }), '#ef4444');
+          addFloatingText(u.x, u.y - 54, t(wasAlly ? 'msg.tribe_betrayed_war' : 'msg.tribe_war_declared', { name: getTribeName(tr) }), '#ef4444');
+          spawnTribeRaidParty(tr.id, 3);
           triggerTribeCoalitionCheck(tr.id);
         }
         spendHunger(0.35);
         SoundEngine.playHitAnimal();
         const isCrit = Math.random() < getSkillLevel('w_crit') * 0.15;
-        let dmg = Math.max(3, Math.round(5.5 * state.swordTier * hungerMult));
+        let dmg = Math.max(3, Math.round(5.5 * meleeTier * hungerMult));
         if (isCrit) dmg *= 2;
-        u.hp -= dmg;
-        if (u.hp <= 0) handleTribeUnitDefeated(i);
-        else addFloatingText(u.x, u.y - 28, isCrit ? t('msg.crit_hit', { dmg }) : `-${dmg} HP`, isCrit ? '#fde047' : '#f87171');
+        if (typeof SocialCoop !== 'undefined' && SocialCoop.isGuest) {
+          SocialCoop.notifyCoopGuestAction('hit_enemy', u.uid, dmg);
+          addFloatingText(u.x, u.y - 28, `🤝 -${dmg}`, '#67e8f9');
+        } else {
+          u.hp -= dmg;
+          if (u.hp <= 0) handleTribeUnitDefeated(i);
+          else addFloatingText(u.x, u.y - 28, isCrit ? t('msg.crit_hit', { dmg }) : `-${dmg} HP`, isCrit ? '#fde047' : '#f87171');
+        }
         return;
       }
     }
@@ -2483,10 +2534,10 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       const an = state.animals[i];
       if (an.tamed) continue;
       if (Math.hypot(player.x - an.x, player.y - an.y) < 86) {
-        if (slot !== 'sword') { addFloatingText(an.x, an.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
+        if (!isMeleeWeapon) { addFloatingText(an.x, an.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
         spendHunger(0.3);
         SoundEngine.playHitAnimal();
-        const dmg = Math.max(3, Math.round(5 * state.swordTier * hungerMult));
+        const dmg = Math.max(3, Math.round(5 * meleeTier * hungerMult));
         an.hp -= dmg; an.aggroTimer = 280;
         if (an.hp <= 0) {
           state.animals.splice(i, 1);
@@ -2538,27 +2589,49 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         const amt = (base) => base * dbl + camelBonus;
         const oreRoll = () => (Math.random() < 0.55 ? 1 : 2);
 
+        const isCoopGuest = typeof SocialCoop !== 'undefined' && SocialCoop.isGuest;
+        const guestLoot = {};
+        const giveRes = (key, val) => {
+          if (isCoopGuest) guestLoot[key] = (guestLoot[key] || 0) + val;
+          else state[key] = (state[key] || 0) + val;
+        };
+
         if (r.type === 'mine_crystal_vein') {
-          const v = amt(1); state.diamond += v;
+          const v = amt(1); giveRes('diamond', v);
           addFloatingText(rx, ry - 34, `+${v} ${getResName('diamond')} +💎`, '#67e8f9');
         }
         else if (r.type === 'mine_rock_pile') {
-          const v = amt(oreRoll()); state.coal += v; state.stone += 1;
+          const v = amt(oreRoll()); giveRes('coal', v); giveRes('stone', 1);
           addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('coal') }), '#cbd5e1');
         }
-        else if (r.type === 'mithril_rock') { const v = amt(oreRoll()); state.mithril += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('mithril') }), '#c084fc'); }
-        else if (r.type === 'ruby_rock') { const v = amt(oreRoll()); state.ruby += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('ruby') }), '#fb7185'); }
-        else if (r.type === 'diamond_rock') { const v = amt(oreRoll()); state.diamond += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('diamond') }), '#38bdf8'); }
-        else if (r.type === 'obsidian_rock') { const v = amt(oreRoll()); state.obsidian += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('obsidian') }), '#a78bfa'); }
-        else if (r.type === 'gold_rock') { const v = 22 * dbl; state.gold += v; state.stone += 1; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('gold') }), '#facc15'); }
-        else if (r.type === 'iron_rock') { const v = amt(oreRoll()); state.iron += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('iron') }), '#e2e8f0'); }
-        else if (r.type === 'coal_rock') { const v = amt(oreRoll()); state.coal += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('coal') }), '#cbd5e1'); }
-        else if (r.type.includes('rock')) { const v = amt(oreRoll()); state.stone += v; addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('stone') }), '#cbd5e1'); }
-        else if (r.type === 'berry_bush') { state.food = Math.min(100, state.food + 25); state.seeds += 2; addFloatingText(rx, ry - 34, t('msg.gain_berry'), '#4ade80'); }
+        else if (r.type === 'mithril_rock') { const v = amt(oreRoll()); giveRes('mithril', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('mithril') }), '#c084fc'); }
+        else if (r.type === 'ruby_rock') { const v = amt(oreRoll()); giveRes('ruby', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('ruby') }), '#fb7185'); }
+        else if (r.type === 'diamond_rock') { const v = amt(oreRoll()); giveRes('diamond', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('diamond') }), '#38bdf8'); }
+        else if (r.type === 'obsidian_rock') { const v = amt(oreRoll()); giveRes('obsidian', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('obsidian') }), '#a78bfa'); }
+        else if (r.type === 'gold_rock') { const v = 22 * dbl; giveRes('gold', v); giveRes('stone', 1); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('gold') }), '#facc15'); }
+        else if (r.type === 'iron_rock') { const v = amt(oreRoll()); giveRes('iron', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('iron') }), '#e2e8f0'); }
+        else if (r.type === 'coal_rock') { const v = amt(oreRoll()); giveRes('coal', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('coal') }), '#cbd5e1'); }
+        else if (r.type.includes('rock')) { const v = amt(oreRoll()); giveRes('stone', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('stone') }), '#cbd5e1'); }
+        else if (r.type === 'berry_bush') {
+          if (!isCoopGuest) state.food = Math.min(100, state.food + 25);
+          giveRes('seed_berry', 2);
+          addFloatingText(rx, ry - 34, `+25 🍖, +2 ${getResName('seed_berry')}`, '#4ade80');
+        }
         else {
           const woodAmt = amt(r.isYoung ? 1 : 3);
-          state.wood += woodAmt; state.seeds += 2;
-          addFloatingText(rx, ry - 34, t('msg.gain_wood', { v: woodAmt }), '#4ade80');
+          giveRes('wood', woodAmt);
+          const treeSeedMap = {
+            oak: 'seed_oak',
+            pine: 'seed_pine',
+            snow_pine: 'seed_winter_pine',
+            jungle_tree: 'seed_palm'
+          };
+          const sKey = treeSeedMap[r.type] || 'seed_oak';
+          giveRes(sKey, 2);
+          addFloatingText(rx, ry - 34, `+${woodAmt} ${getResName('wood')}, +2 ${getResName(sKey)}`, '#4ade80');
+        }
+        if (isCoopGuest) {
+          SocialCoop.notifyCoopGuestAction(r.tool === 'axe' ? 'chop' : 'mine', snap.uid || `${snap.tx},${snap.ty}`, 0, guestLoot);
         }
         if (typeof OnlineClient !== 'undefined') OnlineClient.reportQuestProgress('gather_res', 1);
         updateHUD();
@@ -2585,13 +2658,14 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
   if (readyCrop !== -1) {
     const crop = state.crops.splice(readyCrop, 1)[0];
     const cKey = crop.cropType || 'wheat';
+    const seedKey = `seed_${cKey}`;
     const seedBonus = 2 + Math.floor(Math.random() * 2);
     state[cKey] = (state[cKey] || 0) + 2;
-    state.seeds += seedBonus;
+    state[seedKey] = (state[seedKey] || 0) + seedBonus;
     state.food = Math.min(100, state.food + 12);
     state.xp += 8; syncPlayerLevel();
     SoundEngine.playDig();
-    addFloatingText(player.x, player.y - 38, t('msg.gain_crop', { seeds: seedBonus }), '#facc15');
+    addFloatingText(player.x, player.y - 38, `+2 ${getResName(cKey)}, +${seedBonus} ${getResName(seedKey)}`, '#facc15');
     updateHUD(); return;
   }
 
@@ -2600,20 +2674,20 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     SoundEngine.playDig(); addFloatingText(player.x, player.y - 34, t('msg.tilled'), '#fbbf24'); return;
   }
 
-  if (slot === 'seeds' && state.scene === 'world') {
-    if (state.seeds <= 0) { addFloatingText(player.x, player.y - 34, t('msg.no_seeds'), '#f87171'); return; }
-    const opt = SAPLING_OPTIONS.find(o => o.id === state.selectedSapling) || SAPLING_OPTIONS[0];
-    const optName = t(`sap.${opt.id}`);
-    if (opt.kind === 'crop') {
+  // Раздельная посадка конкретных семян/саженцев из активного слота хотбара!
+  if (state.scene === 'world' && (activeObj.seedCrop || activeObj.seedTree)) {
+    if ((state[slot] || 0) <= 0) { addFloatingText(player.x, player.y - 34, t('msg.no_seeds'), '#f87171'); return; }
+    const optName = getResName(slot);
+    if (activeObj.seedCrop) {
       if (cur.ground[pty] && cur.ground[pty][ptx] === 3 && !state.crops.some(c => c.tx === ptx && c.ty === pty)) {
-        state.seeds--;
-        state.crops.push({ tx: ptx, ty: pty, stage: 0, timer: 0, cropType: opt.id });
+        state[slot]--;
+        state.crops.push({ tx: ptx, ty: pty, stage: 0, timer: 0, cropType: activeObj.seedCrop });
         SoundEngine.playDig(); addFloatingText(player.x, player.y - 34, t('msg.planted', { name: optName }), '#4ade80');
         updateHUD();
       } else {
         addFloatingText(player.x, player.y - 34, t('msg.need_till'), '#fbbf24');
       }
-    } else {
+    } else if (activeObj.seedTree) {
       const sapMap = {
         berry: { type: 'berry_bush', hp: 2, isYoung: false },
         oak: { type: 'oak', hp: 2, isYoung: true },
@@ -2621,13 +2695,13 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         winter_pine: { type: 'snow_pine', hp: 2, isYoung: true },
         palm: { type: 'jungle_tree', hp: 2, isYoung: true }
       };
-      const spec = sapMap[opt.id] || sapMap.oak;
+      const spec = sapMap[activeObj.seedTree] || sapMap.oak;
       const targetTx = ptx + (player.facingLeft ? -1 : 1), targetTy = pty;
       const g = cur.ground[targetTy] && cur.ground[targetTy][targetTx];
       if (!cur.ground[targetTy] || g === 2 || g === 12 || g === 14) {
         addFloatingText(player.x, player.y - 36, t('msg.cant_plant_tree'), '#f87171'); return;
       }
-      state.seeds--;
+      state[slot]--;
       cur.resources.push({ uid: `planted_${Date.now()}`, type: spec.type, tool: 'axe', tx: targetTx, ty: targetTy, hp: spec.hp, maxHp: spec.hp, isYoung: spec.isYoung, growTimer: 0 });
       SoundEngine.playDig(); addFloatingText(player.x, player.y - 36, t('msg.sapling_planted', { name: optName }), '#4ade80');
       updateHUD();
@@ -3713,18 +3787,20 @@ function togglePanel(name) {
   if (nextPanel) SoundEngine.playMenuOpen();
   else SoundEngine.playClick();
 
-  const panels = ['base', 'tech', 'citadel', 'pass', 'boss', 'pvp', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'daily', 'social', 'skills', 'pets', 'clan', 'backpack', 'fishing'];
+  const panels = ['base', 'tech', 'citadel', 'pass', 'boss', 'pvp', 'coop', 'friends', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'daily', 'social', 'skills', 'pets', 'clan', 'backpack', 'fishing'];
   panels.forEach(p => {
     const el = document.getElementById(`${p}Panel`);
     if (el) el.classList.toggle('open', state.activePanel === p);
   });
-  ['Base', 'Tech', 'Citadel', 'Pass', 'Boss', 'Pvp', 'Craft', 'Build', 'War', 'Menu', 'Stars', 'Daily', 'Social', 'Pets', 'Clan'].forEach(btn => {
+  ['Base', 'Tech', 'Citadel', 'Pass', 'Boss', 'Pvp', 'Coop', 'Friends', 'Craft', 'Build', 'War', 'Menu', 'Stars', 'Daily', 'Social', 'Pets', 'Clan'].forEach(btn => {
     const el = document.getElementById(`btn${btn}`);
     if (el) el.classList.toggle('active', state.activePanel === btn.toLowerCase());
   });
   updateBuildFloatBar();
 
   if (state.activePanel === 'base') { preloadBaseUiSprites(); renderBasePanel(); }
+  if (state.activePanel === 'coop' && typeof SocialCoop !== 'undefined') SocialCoop.renderCoopPanel();
+  if (state.activePanel === 'friends' && typeof SocialCoop !== 'undefined') SocialCoop.refreshFriends();
   if (state.activePanel === 'tech' && typeof EndgameSystem !== 'undefined') EndgameSystem.refreshTechPanel();
   if (state.activePanel === 'citadel' && typeof EndgameSystem !== 'undefined') EndgameSystem.refreshCitadel();
   if (typeof SoundManager !== 'undefined') SoundManager.syncSceneBgm();
@@ -4265,10 +4341,7 @@ function updateStarsUIState() {
     mBtn.textContent = state.isMounted ? t('hud.btn_dismount') : t('hud.btn_mount');
   }
   const bBtn = document.getElementById('btnBoatToggle');
-  if (bBtn) {
-    bBtn.style.display = state.hasBoat ? 'inline-flex' : 'none';
-    bBtn.textContent = state.isOnBoat ? t('hud.btn_ashore') : t('hud.btn_boat');
-  }
+  if (bBtn) bBtn.style.display = 'none';
 }
 
 function useReturnStone() {
@@ -4635,9 +4708,16 @@ function updateAllProjectiles(dt) {
         for (let uIdx = state.tribeUnits.length - 1; uIdx >= 0; uIdx--) {
           const u = state.tribeUnits[uIdx];
           const tr = state.tribes.find(t => t.id === u.tribeId);
-          if (tr?.status === 'ally') continue;
           if (Math.hypot(p.x - u.x, p.y - u.y) < 28) {
-            if (tr && tr.status !== 'war') { tr.status = 'war'; tr.relation = -55; triggerTribeCoalitionCheck(tr.id); }
+            if (tr && tr.status !== 'war') {
+              const wasAlly = tr.status === 'ally';
+              tr.status = 'war'; tr.relation = -75;
+              state.reputation = Math.max(-100, (state.reputation || 0) - (wasAlly ? 22 : 10));
+              SoundEngine.playAlert();
+              addFloatingText(u.x, u.y - 54, t(wasAlly ? 'msg.tribe_betrayed_war' : 'msg.tribe_war_declared', { name: getTribeName(tr) }), '#ef4444');
+              spawnTribeRaidParty(tr.id, 3);
+              triggerTribeCoalitionCheck(tr.id);
+            }
             u.hp -= p.dmg; hit = true;
             addFloatingText(u.x, u.y - 28, p.isCrit ? `💥🏹 -${p.dmg}!` : `🏹 -${p.dmg}`, p.isCrit ? '#fde047' : '#38bdf8');
             if (u.hp <= 0) handleTribeUnitDefeated(uIdx);
@@ -4786,7 +4866,9 @@ function updateTribeUnitsAI(dt) {
           }
         }
       } else if (u.roleMode === 'raid') {
-        goalX = cityCenterX; goalY = cityCenterY;
+        const raiderGoal = raiderAttackOrLootBase(u, dt);
+        goalX = raiderGoal ? raiderGoal.x : cityCenterX;
+        goalY = raiderGoal ? raiderGoal.y : cityCenterY;
       }
     }
 
@@ -5080,10 +5162,17 @@ function renderHotbarUI() {
     </div>`;
 
   const curSlotId = getActiveHotbarTool().id;
-  document.getElementById('saplingBar').classList.toggle('show', curSlotId === 'seeds');
-  if (curSlotId === 'seeds') renderSaplingBar();
+  const sapEl = document.getElementById('saplingBar');
+  if (sapEl) sapEl.classList.remove('show');
   const fenceBar = document.getElementById('fenceDirBar');
   if (fenceBar) fenceBar.classList.toggle('show', curSlotId === 'place_fence');
+}
+
+function toggleQuestCollapse() {
+  const qb = document.getElementById('questBox');
+  if (!qb) return;
+  qb.classList.toggle('collapsed');
+  SoundEngine.playClick();
 }
 
 function selectHotbarSlot(idx) {
@@ -5263,6 +5352,8 @@ setInterval(() => {
     const cur = curSceneData();
     const gUnder = cur.ground[pty] && cur.ground[pty][ptx];
     let spd = state.isOnBoat ? 4.8 : (gUnder === 1 ? 4.4 : 3.55);
+    const joyMag = Math.hypot(joyVec.x, joyVec.y);
+    if (joyMag > 0.88) spd *= 1.25; // Спринт при максимальном отклонении джойстика!
     if (gUnder === 5 && !(state.isMounted && state.activeMount === 'camel')) spd *= 0.88;
     if (state.isMounted && state.activeMount && MOUNTS_CATALOG[state.activeMount]) {
       spd *= MOUNTS_CATALOG[state.activeMount].speedMult;
@@ -5270,6 +5361,7 @@ setInterval(() => {
     spd *= getHungerFactor();
     if (state.activeBuffs?.speedUntil > nowMs) spd *= 1.30;
     if (state.starsPurchases?.fox_pet && state.petStates?.fox_pet?.mode === 'follow') spd *= 1.15;
+    if (typeof SocialCoop !== 'undefined') SocialCoop.tickCoopSync();
 
     player.vx = mx * spd * dt;
     player.vy = my * spd * dt;
@@ -5479,7 +5571,7 @@ function openShopModal(silent = false) {
   document.getElementById('dlgName').textContent = t('dlg.shop.title');
   document.getElementById('dlgText').textContent = t('dlg.shop.text');
   document.getElementById('dlgBtns').innerHTML = `
-    <button class="dlg-btn gold" onclick="if(state.gold>=15){state.gold-=15;state.seeds+=6;SoundEngine.playCraft();updateHUD();}">${t('dlg.shop.b1')}</button>
+    <button class="dlg-btn gold" onclick="if(state.gold>=15){state.gold-=15;state.seed_wheat=(state.seed_wheat||0)+4;state.seed_carrot=(state.seed_carrot||0)+2;SoundEngine.playCraft();updateHUD();}">${t('dlg.shop.b1')}</button>
     <button class="dlg-btn gold" onclick="if(state.gold>=15){state.gold-=15;state.arrows+=20;SoundEngine.playCraft();updateHUD();}">${t('dlg.shop.b2')}</button>
     <button class="dlg-btn gold" onclick="if(state.gold>=12){state.gold-=12;state.torches+=4;SoundEngine.playCraft();updateHUD();}">${t('dlg.shop.b3')}</button>
     <button class="dlg-btn gold" onclick="if(state.gold>=20){state.gold-=20;state.medkits+=2;SoundEngine.playCraft();updateHUD();}">${t('dlg.shop.b4')}</button>
@@ -6190,9 +6282,20 @@ function renderBasePanel() {
     } else if (b.type === 'trap_minefield' && b.mineDepleted && !b.isConstructing) {
       actionBtns += `<button class="dlg-btn gold" onclick="rearmMinefield('${b.uid}')">${t('trap.rearm_btn')}</button>`;
     }
-    if (!b.isConstructing && INTERIOR_BG_MAP[b.type] && isHomeTownBuilding(b)) {
+    if (b.isDamaged) {
+      actionBtns += `<button class="dlg-btn green" onclick="repairBuilding('${b.uid}')">🔧 ${t('bld.repair_btn')}</button>`;
+    }
+    if (!b.isConstructing && !b.isDamaged && INTERIOR_BG_MAP[b.type] && isHomeTownBuilding(b)) {
       actionBtns += `<button class="dlg-btn" onclick="enterHomeBuildingInterior('${b.uid}')">${t('panel.base.enter_interior')}</button>`;
     }
+
+    const repairBoxHtml = b.isDamaged ? `
+      <div class="tribes-hint" style="border-color:#ef4444; background:rgba(127,29,29,0.28); margin-bottom:8px;">
+        <div style="font-weight:900; color:#fca5a5; margin-bottom:5px;">💥 ${t('bld.damaged_desc')}</div>
+        <div class="ic-costs" style="margin-bottom:7px;">${formatCosts(getBuildingRepairCost(b))}</div>
+        <button class="dlg-btn green" onclick="repairBuilding('${b.uid}')">🔧 ${t('bld.repair_btn')}</button>
+      </div>
+    ` : '';
 
     body.innerHTML = `
       <div class="base-hero-box">
@@ -6204,6 +6307,7 @@ function renderBasePanel() {
         </div>
       </div>
 
+      ${repairBoxHtml}
       ${isBuildingUnderConstruction(b) ? renderTimerControlsHTML(b) : (canUpgrade ? `
         <div class="tribes-hint">
           <div style="font-weight:900; color:#fde047; margin-bottom:5px;">⬆️ ${t('panel.base.upgrade_btn', { lv: nextLv, time: formatDuration(upgTime) })}</div>
@@ -6328,8 +6432,8 @@ function renderBasePanel() {
           <div class="item-card" onclick="openBaseBuildingModal('${b.uid}')">
             <div class="craft-big-icon">${texIcon(getBaseBuildingSprite(b), 46)}</div>
             <div style="flex:1;">
-              <div class="ic-title">${getBuildingName(b)} · ${t('panel.base.lv_badge', { lv: b.isConstructing ? (b.buildTargetLevel || 1) : (b.level || 1) })}</div>
-              <div class="ic-meta">${under ? `⏱️ ${rem}` : getBuildingDesc(b.type)}</div>
+              <div class="ic-title">${getBuildingName(b)} · ${t('panel.base.lv_badge', { lv: b.isConstructing ? (b.buildTargetLevel || 1) : (b.level || 1) })} ${b.isDamaged ? `<span style="color:#f87171;">💥 ${t('bld.damaged')}</span>` : ''}</div>
+              <div class="ic-meta">${under ? `⏱️ ${rem}` : (b.isDamaged ? t('bld.damaged_desc') : getBuildingDesc(b.type))}</div>
             </div>
           </div>
         `;
@@ -6880,6 +6984,116 @@ function damageRaidEnemy(idx, dmg, killerGuard = null, isCrit = false) {
   }
 }
 
+function getBuildingMaxHp(b) {
+  const lv = Math.max(1, b?.level || 1);
+  if (b?.type === 'central_furnace') return 420 + lv * 90;
+  if (b?.type === 'warehouse' || b?.type === 'barracks' || b?.type === 'hangar') return 220 + lv * 55;
+  return 150 + lv * 35;
+}
+
+function getBuildingRepairCost(b) {
+  const lv = Math.max(1, b?.level || 1);
+  return { wood: 8 + lv * 4, stone: 6 + lv * 3, steel: lv >= 2 ? (lv * 2) : 0 };
+}
+
+function damageBaseBuilding(b, dmg) {
+  if (!b || b.isDamaged) return;
+  const maxHp = b.maxHp || getBuildingMaxHp(b);
+  b.maxHp = maxHp;
+  if (typeof b.hp !== 'number') b.hp = maxHp;
+  b.hp = Math.max(0, b.hp - dmg);
+  const bx = (b.tx + b.w / 2) * TILE_W;
+  const by = (b.ty + b.h / 2) * TILE_H;
+  if (Math.random() < 0.35) spawnCombatEffect('spark', bx, by);
+  if (b.hp <= 0) {
+    b.isDamaged = true;
+    SoundEngine.playAlert();
+    addFloatingText(bx, by - 46, t('msg.building_damaged', { name: getBuildingName(b) }), '#ef4444');
+    updateHUD();
+    saveGameProgress(false);
+  }
+}
+
+function repairBuilding(uid) {
+  const b = scenes.world.buildings.find(x => x.uid === uid);
+  if (!b || !b.isDamaged) return;
+  const cost = getBuildingRepairCost(b);
+  for (const [k, v] of Object.entries(cost)) {
+    if (v > 0 && (state[k] || 0) < v) {
+      addFloatingText(player.x, player.y - 44, t('msg.missing_res', { name: getResName(k) }), '#f87171');
+      return;
+    }
+  }
+  for (const [k, v] of Object.entries(cost)) {
+    if (v > 0) state[k] = Math.max(0, (state[k] || 0) - v);
+  }
+  b.isDamaged = false;
+  b.maxHp = getBuildingMaxHp(b);
+  b.hp = b.maxHp;
+  SoundEngine.playBuild();
+  addFloatingText(player.x, player.y - 46, t('msg.building_repaired', { name: getBuildingName(b) }), '#4ade80');
+  updateHUD();
+  if (state.activePanel === 'base') renderBasePanel();
+  saveGameProgress(false);
+}
+
+// Активное разрушение построек, вытаптывание ферм и грабёж складов рейдерами/племенами!
+function raiderAttackOrLootBase(u, dt) {
+  if (!u.baseAtkCd) u.baseAtkCd = 0;
+  if (u.baseAtkCd > 0) u.baseAtkCd -= dt;
+
+  // 1) Вытаптывание созревшего урожая, если рейдер рядом с грядкой
+  if (Array.isArray(state.crops) && state.crops.length > 0) {
+    const cIdx = state.crops.findIndex(c => c.stage >= 1 && Math.hypot((c.tx + 0.5) * TILE_W - u.x, (c.ty + 0.5) * TILE_H - u.y) < 42);
+    if (cIdx !== -1 && u.baseAtkCd <= 0) {
+      const c = state.crops.splice(cIdx, 1)[0];
+      u.baseAtkCd = 45;
+      addFloatingText((c.tx + 0.5) * TILE_W, (c.ty + 0.5) * TILE_H - 22, '🌾 💥', '#f97316');
+      SoundEngine.playHitWood();
+    }
+  }
+
+  // 2) Поиск ближайшей целой постройки базы (склад, ферма, мастерская, палатки, печь)
+  const candidates = (scenes.world.buildings || []).filter(b => {
+    const cat = BUILDINGS_CATALOG[b.type];
+    if (!cat || b.isDamaged || b.isConstructing) return false;
+    if (cat.isBridge || cat.isFloor || cat.isRail || cat.walkableTrap) return false;
+    return Boolean(cat.survivalBase || b.type === 'warehouse' || b.type === 'loot_storage' || b.type === 'house' || b.type === 'farmers_hut');
+  });
+  if (candidates.length === 0) return null;
+
+  let bestB = null, bestD = Infinity;
+  candidates.forEach(b => {
+    const bx = (b.tx + b.w / 2) * TILE_W;
+    const by = (b.ty + b.h / 2) * TILE_H;
+    const d = Math.hypot(bx - u.x, by - u.y);
+    if (d < bestD) { bestD = d; bestB = { b, x: bx, y: by }; }
+  });
+  if (!bestB) return null;
+
+  const hitReach = Math.max(bestB.b.w, bestB.b.h) * TILE_W * 0.62 + 28;
+  if (bestD <= hitReach && u.baseAtkCd <= 0) {
+    u.baseAtkCd = 46;
+    const bDmg = Math.max(8, Math.round((u.dmg || 0.7) * 18));
+    damageBaseBuilding(bestB.b, bDmg);
+    addFloatingText(bestB.x, bestB.y - 34, `💥 -${bDmg}`, '#f97316');
+    SoundEngine.playHitWood();
+
+    // Грабёж ресурсов со склада / хранилища при ударе
+    if (bestB.b.type === 'warehouse' || bestB.b.type === 'loot_storage' || bestB.b.type === 'base_shop' || bestB.b.type === 'central_furnace') {
+      const lootPool = ['gold', 'wood', 'coal', 'provisions', 'wheat'];
+      const stolenKey = lootPool.find(k => (state[k] || 0) >= 4);
+      if (stolenKey) {
+        const amt = Math.min(state[stolenKey], 2 + Math.floor(Math.random() * 4));
+        state[stolenKey] = Math.max(0, state[stolenKey] - amt);
+        addFloatingText(bestB.x, bestB.y - 52, t('msg.raiders_looted', { v: amt, name: getResName(stolenKey) }), '#ef4444');
+        updateHUD();
+      }
+    }
+  }
+  return { x: bestB.x, y: bestB.y };
+}
+
 function updateValleyRaidEnemiesAI(dt) {
   const arr = state.activeRaidEnemies || [];
   if (arr.length === 0) return;
@@ -6891,17 +7105,21 @@ function updateValleyRaidEnemiesAI(dt) {
     if (re.hurtAnimTimer > 0) re.hurtAnimTimer -= dt;
     if (re.attackCd > 0) re.attackCd -= dt;
 
-    let target = null, targetIsPlayer = false, bestD = 360;
+    let target = null, targetIsPlayer = false, bestD = 320;
     state.cityGuards.forEach(g => {
       if ((g.recoveringUntil || 0) > now) return;
       const d = Math.hypot(g.x - re.x, g.y - re.y);
       if (d < bestD) { bestD = d; target = g; }
     });
     const dp = Math.hypot(player.x - re.x, player.y - re.y);
-    if (!target && dp < 300) { target = player; targetIsPlayer = true; }
+    if (!target && dp < 260) { target = player; targetIsPlayer = true; }
 
-    const gx = target ? target.x : baseGoal.x;
-    const gy = target ? target.y : baseGoal.y;
+    let gx = target ? target.x : baseGoal.x;
+    let gy = target ? target.y : baseGoal.y;
+    if (!target) {
+      const bGoal = raiderAttackOrLootBase(re, dt);
+      if (bGoal) { gx = bGoal.x; gy = bGoal.y; }
+    }
     moveUnitTowardsGoal(re, gx, gy, re.speed, dt, 12);
 
     if (target && Math.hypot(target.x - re.x, target.y - re.y) < 38 && re.attackCd <= 0) {

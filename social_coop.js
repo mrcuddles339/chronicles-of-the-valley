@@ -1,0 +1,693 @@
+// =========================================================================
+// SOCIAL_COOP.JS — КООПЕРАТИВ ДО 3 ДРУЗЕЙ, ДРУЗЬЯ ПО #ID, ЛИЧНЫЕ СМС И ПОДАРКИ
+// =========================================================================
+
+const SocialCoop = {
+  // === CO-OP STATE ===
+  roomCode: null,
+  isHost: false,
+  isGuest: false,
+  hostUserId: null,
+  hostName: '',
+  members: [],
+  remotePeers: {}, // userId -> { userId, name, x, y, tx, ty, facingLeft, anim, tool, scene, lastAt }
+  savedOwnWorld: null,
+  lastStateEmitAt: 0,
+  mapSyncInterval: null,
+
+  // === FRIENDS & DM STATE ===
+  friendsData: null,
+  activeDmFriendId: null,
+  activeDmFriendName: '',
+  dmMessages: [],
+
+  bindSocketEvents(socket) {
+    if (!socket || socket.__socialCoopBound) return;
+    socket.__socialCoopBound = true;
+
+    socket.on('coop:members', data => {
+      if (!data) return;
+      this.members = Array.isArray(data.members) ? data.members : [];
+      if (data.hostUserId) this.hostUserId = data.hostUserId;
+      if (data.hostName) this.hostName = data.hostName;
+      const activeIds = new Set(this.members.map(m => m.userId));
+      Object.keys(this.remotePeers).forEach(uid => {
+        if (!activeIds.has(uid)) delete this.remotePeers[uid];
+      });
+      this.updateCoopCornerHud();
+      if (state?.activePanel === 'coop') this.renderCoopPanel();
+    });
+
+    socket.on('coop:peerState', p => {
+      if (!p || !p.userId || p.userId === OnlineClient?.auth?.userId) return;
+      const cur = this.remotePeers[p.userId];
+      if (!cur) {
+        this.remotePeers[p.userId] = {
+          ...p,
+          tx: p.x, ty: p.y,
+          lastAt: Date.now()
+        };
+      } else {
+        cur.name = p.name || cur.name;
+        cur.tx = p.x;
+        cur.ty = p.y;
+        cur.facingLeft = Boolean(p.facingLeft);
+        cur.anim = p.anim || 'idle';
+        cur.tool = p.tool || 'axe';
+        cur.scene = p.scene || 'world';
+        cur.lastAt = Date.now();
+      }
+    });
+
+    socket.on('coop:peerLeft', ev => {
+      if (ev?.userId) delete this.remotePeers[ev.userId];
+    });
+
+    socket.on('coop:mapUpdated', data => {
+      if (this.isGuest && data?.mapSnapshot) {
+        this.applyGuestMapSnapshot(data.mapSnapshot);
+      }
+    });
+
+    socket.on('coop:closed', () => {
+      if (this.isGuest) {
+        this.restoreOwnWorldAfterCoop();
+        addFloatingText(player.x, player.y - 54, t('coop.host_closed'), '#fbbf24');
+      }
+      this.resetCoopClientState();
+    });
+
+    socket.on('coop:hostAction', ev => {
+      if (!this.isHost || !ev) return;
+      if (ev.kind === 'help_build' && ev.targetUid) {
+        const b = scenes.world.buildings.find(x => x.uid === ev.targetUid);
+        if (b && b.buildFinishAt && b.buildFinishAt > Date.now()) {
+          b.buildFinishAt = Math.max(Date.now(), b.buildFinishAt - (ev.reduceSec || 600) * 1000);
+          addFloatingText(player.x, player.y - 54, t('coop.helped_build_toast', { name: ev.helperName }), '#4ade80');
+          if (typeof completeFinishedConstructions === 'function') completeFinishedConstructions();
+          if (typeof saveGameProgress === 'function') saveGameProgress(false);
+          this.pushHostMapSnapshot();
+        }
+      } else if ((ev.kind === 'chop' || ev.kind === 'mine') && ev.rewardRes) {
+        Object.entries(ev.rewardRes).forEach(([k, v]) => {
+          if (typeof addCappedResource === 'function') addCappedResource(k, v);
+          else state[k] = (state[k] || 0) + v;
+        });
+        if (ev.targetUid) {
+          const idx = scenes.world.resources.findIndex(r => r.uid === ev.targetUid);
+          if (idx !== -1) scenes.world.resources.splice(idx, 1);
+        }
+        addFloatingText(player.x, player.y - 48, `🤝 ${ev.helperName}`, '#6ee7b7');
+        if (typeof updateHUD === 'function') updateHUD();
+        this.pushHostMapSnapshot();
+      } else if (ev.kind === 'hit_enemy' && ev.targetUid) {
+        const rIdx = (state.activeRaidEnemies || []).findIndex(e => e.uid === ev.targetUid);
+        if (rIdx !== -1 && typeof damageRaidEnemy === 'function') {
+          damageRaidEnemy(rIdx, ev.dmg || 8, null, false);
+        } else {
+          const tIdx = (state.tribeUnits || []).findIndex(u => u.uid === ev.targetUid);
+          if (tIdx !== -1) {
+            state.tribeUnits[tIdx].hp -= (ev.dmg || 8);
+            if (state.tribeUnits[tIdx].hp <= 0 && typeof handleTribeUnitDefeated === 'function') handleTribeUnitDefeated(tIdx);
+          }
+        }
+        this.pushHostMapSnapshot();
+      }
+    });
+
+    // Friends, DM & Gifts realtime notifications
+    socket.on('friend:request', ev => {
+      addFloatingText(player.x, player.y - 54, t('friends.req_toast', { name: ev?.fromName || '' }), '#93c5fd');
+      this.refreshFriends();
+    });
+
+    socket.on('friend:updated', () => {
+      this.refreshFriends();
+    });
+
+    socket.on('friend:gift', ev => {
+      addFloatingText(player.x, player.y - 56, t('friends.gift_received_toast', { name: ev?.senderName || '' }), '#fde047');
+      this.refreshFriends();
+    });
+
+    socket.on('dm:message', msg => {
+      if (!msg) return;
+      const myId = OnlineClient?.auth?.userId;
+      const otherId = msg.sender_id === myId ? msg.receiver_id : msg.sender_id;
+      if (state?.activePanel === 'friends' && this.activeDmFriendId === otherId) {
+        if (!this.dmMessages.some(m => m.id === msg.id)) {
+          this.dmMessages.push(msg);
+          this.renderFriendsPanel();
+          const log = document.getElementById('dmChatLog');
+          if (log) log.scrollTop = log.scrollHeight;
+        }
+      } else if (msg.sender_id !== myId) {
+        addFloatingText(player.x, player.y - 54, `💬 ${msg.sender_name}: ${msg.text.slice(0, 28)}`, '#93c5fd');
+        this.refreshFriends();
+      }
+    });
+  },
+
+  buildHostMapSnapshot() {
+    return {
+      buildings: (scenes.world.buildings || []).slice(0, 120).map(b => ({ ...b })),
+      crops: (state.crops || []).slice(0, 80).map(c => ({ ...c })),
+      resources: (scenes.world.resources || []).filter(r => r.tx >= 175 && r.tx <= 245 && r.ty >= 120 && r.ty <= 185).slice(0, 160).map(r => ({ ...r })),
+      raidEnemies: (state.activeRaidEnemies || []).map(e => ({ uid: e.uid, sprite: e.sprite, name: e.name, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, isBoss: e.isBoss })),
+      hostName: state.playerName
+    };
+  },
+
+  pushHostMapSnapshot() {
+    if (!this.isHost || !OnlineClient?.socket) return;
+    OnlineClient.socket.emit('coop:mapSync', { mapSnapshot: this.buildHostMapSnapshot() });
+  },
+
+  applyGuestMapSnapshot(snap) {
+    if (!snap || typeof scenes === 'undefined' || !scenes.world) return;
+    if (Array.isArray(snap.buildings)) scenes.world.buildings = snap.buildings.map(b => ({ ...b }));
+    if (Array.isArray(snap.crops)) state.crops = snap.crops.map(c => ({ ...c }));
+    if (Array.isArray(snap.resources)) {
+      const outer = (scenes.world.resources || []).filter(r => !(r.tx >= 175 && r.tx <= 245 && r.ty >= 120 && r.ty <= 185));
+      scenes.world.resources = [...outer, ...snap.resources.map(r => ({ ...r }))];
+    }
+    if (Array.isArray(snap.raidEnemies)) {
+      state.activeRaidEnemies = snap.raidEnemies.map(e => ({ ...e, isRaidEnemy: true, speed: 1.8, dmg: 0.6 }));
+    }
+    if (typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
+  },
+
+  restoreOwnWorldAfterCoop() {
+    if (!this.savedOwnWorld) return;
+    scenes.world.buildings = this.savedOwnWorld.buildings;
+    scenes.world.resources = this.savedOwnWorld.resources;
+    state.crops = this.savedOwnWorld.crops;
+    state.activeRaidEnemies = this.savedOwnWorld.raidEnemies;
+    player.x = this.savedOwnWorld.px;
+    player.y = this.savedOwnWorld.py;
+    this.savedOwnWorld = null;
+    if (typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
+    if (typeof snapCameraToScene === 'function') snapCameraToScene();
+    if (typeof updateHUD === 'function') updateHUD();
+  },
+
+  resetCoopClientState() {
+    this.roomCode = null;
+    this.isHost = false;
+    this.isGuest = false;
+    this.hostUserId = null;
+    this.hostName = '';
+    this.members = [];
+    this.remotePeers = {};
+    if (this.mapSyncInterval) { clearInterval(this.mapSyncInterval); this.mapSyncInterval = null; }
+    this.updateCoopCornerHud();
+    if (state?.activePanel === 'coop') this.renderCoopPanel();
+  },
+
+  createCoopRoom() {
+    if (!OnlineClient?.connected || !OnlineClient.socket) {
+      addFloatingText(player.x, player.y - 44, t('online.need_server'), '#fbbf24');
+      return;
+    }
+    this.bindSocketEvents(OnlineClient.socket);
+    OnlineClient.socket.emit('coop:create', {
+      x: player.x,
+      y: player.y,
+      mapSnapshot: this.buildHostMapSnapshot()
+    }, res => {
+      if (!res?.ok) {
+        addFloatingText(player.x, player.y - 44, res?.error || 'Error', '#f87171');
+        return;
+      }
+      this.roomCode = res.code;
+      this.isHost = true;
+      this.isGuest = false;
+      this.hostUserId = res.hostUserId;
+      this.hostName = res.hostName;
+      this.members = res.members || [];
+      if (this.mapSyncInterval) clearInterval(this.mapSyncInterval);
+      this.mapSyncInterval = setInterval(() => this.pushHostMapSnapshot(), 2500);
+      SoundEngine.playCraft();
+      addFloatingText(player.x, player.y - 50, t('coop.created_toast', { code: res.code }), '#4ade80');
+      this.updateCoopCornerHud();
+      this.renderCoopPanel();
+    });
+  },
+
+  joinCoopRoom(explicitCode = null) {
+    if (!OnlineClient?.connected || !OnlineClient.socket) {
+      addFloatingText(player.x, player.y - 44, t('online.need_server'), '#fbbf24');
+      return;
+    }
+    const raw = explicitCode || document.getElementById('coopCodeInput')?.value || '';
+    const code = raw.trim().toUpperCase();
+    if (!code) {
+      addFloatingText(player.x, player.y - 44, t('coop.enter_code'), '#fbbf24');
+      return;
+    }
+    this.bindSocketEvents(OnlineClient.socket);
+    if (typeof saveGameProgress === 'function') saveGameProgress(false);
+
+    OnlineClient.socket.emit('coop:join', { code, x: 210.5 * TILE_W, y: 152.8 * TILE_H }, res => {
+      if (!res?.ok) {
+        addFloatingText(player.x, player.y - 44, res?.error || t('coop.not_found'), '#f87171');
+        return;
+      }
+      if (!this.savedOwnWorld) {
+        this.savedOwnWorld = {
+          buildings: (scenes.world.buildings || []).map(b => ({ ...b })),
+          resources: (scenes.world.resources || []).map(r => ({ ...r })),
+          crops: (state.crops || []).map(c => ({ ...c })),
+          raidEnemies: (state.activeRaidEnemies || []).map(e => ({ ...e })),
+          px: player.x,
+          py: player.y
+        };
+      }
+      this.roomCode = res.code;
+      this.isHost = res.hostUserId === OnlineClient.auth?.userId;
+      this.isGuest = !this.isHost;
+      this.hostUserId = res.hostUserId;
+      this.hostName = res.hostName || '';
+      this.members = res.members || [];
+      if (this.isGuest && res.mapSnapshot) {
+        state.scene = 'world';
+        this.applyGuestMapSnapshot(res.mapSnapshot);
+        const sp = getSafeBaseSpawnPoint(2);
+        player.x = sp.x;
+        player.y = sp.y;
+        if (typeof snapCameraToScene === 'function') snapCameraToScene();
+      }
+      SoundEngine.playJump();
+      togglePanel(null);
+      addFloatingText(player.x, player.y - 52, t('coop.joined_toast', { host: this.hostName, code: res.code }), '#6ee7b7');
+      this.updateCoopCornerHud();
+    });
+  },
+
+  leaveCoopRoom() {
+    if (OnlineClient?.socket) {
+      OnlineClient.socket.emit('coop:leave', {}, () => {});
+    }
+    if (this.isGuest) {
+      this.restoreOwnWorldAfterCoop();
+      addFloatingText(player.x, player.y - 50, t('coop.returned_toast'), '#93c5fd');
+    }
+    this.resetCoopClientState();
+  },
+
+  copyCoopCode() {
+    if (!this.roomCode) return;
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(this.roomCode).catch(() => {});
+    SoundEngine.playClick();
+    addFloatingText(player.x, player.y - 44, t('coop.copied_toast', { code: this.roomCode }), '#4ade80');
+  },
+
+  inviteCoopTelegram() {
+    if (!this.roomCode) return;
+    const botUser = OnlineClient?.botUsername || 'ValleyChroniclesBot';
+    const link = `https://t.me/${botUser}?startapp=coop_${this.roomCode}`;
+    const text = t('coop.tg_share_text', { code: this.roomCode });
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+    const webApp = typeof getTelegramWebApp === 'function' ? getTelegramWebApp() : null;
+    if (webApp && typeof webApp.openTelegramLink === 'function') webApp.openTelegramLink(shareUrl);
+    else window.open(shareUrl, '_blank');
+  },
+
+  tickCoopSync() {
+    if (!this.roomCode || !OnlineClient?.socket) return;
+    const now = performance.now();
+    if (now - this.lastStateEmitAt >= 55) { // ~18 Hz
+      this.lastStateEmitAt = now;
+      const moving = Math.hypot(player.vx || 0, player.vy || 0) > 0.15;
+      const anim = player.swingTimer > 0 ? 'hit' : (player.z > 4 ? 'jump' : (moving ? 'run' : 'idle'));
+      const tool = typeof getActiveHotbarTool === 'function' ? (getActiveHotbarTool().id || 'hand') : 'axe';
+      OnlineClient.socket.emit('coop:state', {
+        x: Math.round(player.x),
+        y: Math.round(player.y),
+        facingLeft: Boolean(player.facingLeft),
+        anim,
+        tool,
+        scene: state.scene || 'world'
+      });
+    }
+  },
+
+  drawRemotePeers(ctx) {
+    if (!this.roomCode) return;
+    const peers = Object.values(this.remotePeers);
+    for (const p of peers) {
+      if ((p.scene || 'world') !== state.scene) continue;
+      p.x += (p.tx - p.x) * 0.25;
+      p.y += (p.ty - p.y) * 0.25;
+      const bob = p.anim === 'run' ? -Math.abs(Math.sin(performance.now() * 0.012)) * 4 : (p.anim === 'jump' ? -14 : 0);
+      if (typeof drawSpriteAnchored === 'function') {
+        drawSpriteAnchored('main_character', p.x, p.y + 6 + bob, 50, p.facingLeft);
+      }
+      if (p.anim === 'hit') {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(Math.round(p.x + (p.facingLeft ? -16 : 16)), Math.round(p.y - 18), 16, -0.7, 1.2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (typeof drawNeatTag === 'function') {
+        drawNeatTag(p.x, p.y - 52 + bob, `🤝 ${p.name || 'Friend'}`, '', '#67e8f9');
+      }
+    }
+  },
+
+  notifyCoopGuestAction(kind, targetUid, dmg = 5, rewardRes = null) {
+    if (!this.isGuest || !OnlineClient?.socket) return;
+    OnlineClient.socket.emit('coop:action', { kind, targetUid, dmg, rewardRes }, res => {
+      if (res?.helperReward) {
+        const rw = res.helperReward;
+        state.energy_crystals = (state.energy_crystals || 0) + (rw.energy_crystals || 0);
+        state.gold = (state.gold || 0) + (rw.gold || 0);
+        state.xp = (state.xp || 0) + (rw.xp || 0);
+        if (typeof syncPlayerLevel === 'function') syncPlayerLevel();
+        SoundEngine.playCraft();
+        addFloatingText(player.x, player.y - 58, t('coop.helper_reward_toast'), '#67e8f9');
+        if (typeof updateHUD === 'function') updateHUD();
+      }
+    });
+  },
+
+  helpHostBuilding(buildingUid) {
+    if (!this.isGuest || !OnlineClient?.socket) return;
+    OnlineClient.socket.emit('coop:action', { kind: 'help_build', targetUid: buildingUid }, res => {
+      if (res?.ok) {
+        SoundEngine.playCraft();
+        addFloatingText(player.x, player.y - 52, t('coop.help_sent_10m'), '#4ade80');
+      } else {
+        addFloatingText(player.x, player.y - 44, res?.error || t('coop.help_already'), '#fbbf24');
+      }
+    });
+  },
+
+  updateCoopCornerHud() {
+    const el = document.getElementById('coopCornerHud');
+    if (!el) return;
+    if (!this.roomCode) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'flex';
+    const names = this.members.map(m => `${m.isHost ? '👑' : '🤝'} ${escapeHtml(m.name)}`).join(' · ');
+    el.innerHTML = `
+      <span class="ltr-num" style="font-weight:900; color:#67e8f9;">🤝 ${escapeHtml(this.roomCode)} (${this.members.length}/3)</span>
+      <span style="font-size:10px; color:#e7e5e4;">${names}</span>
+      <button class="sap-btn danger" style="padding:2px 7px; font-size:10px;" onclick="SocialCoop.leaveCoopRoom()">${this.isGuest ? t('coop.return_base') : t('coop.close_room')}</button>
+    `;
+  },
+
+  renderCoopPanel() {
+    const box = document.getElementById('coopPanelBody');
+    if (!box) return;
+    if (this.roomCode) {
+      box.innerHTML = `
+        <div class="referral-card" style="border-color:#22d3ee;">
+          <div style="font-size:13px; font-weight:900; color:#67e8f9;">🤝 ${t('coop.room_active')} · <span class="ltr-num">${escapeHtml(this.roomCode)}</span></div>
+          <div style="font-size:11px; color:#cbd5e1; margin:4px 0 8px;">${t('coop.members_count', { n: this.members.length, max: 3 })}</div>
+          <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:9px;">
+            ${this.members.map(m => `
+              <div class="lb-row">
+                <span>${m.isHost ? '👑' : '🤝'} <b>${escapeHtml(m.name)}</b> <small class="ltr-num" style="color:#93c5fd;">${escapeHtml(m.publicId || '')}</small></span>
+                <span style="font-size:10px; color:#6ee7b7;">${m.isHost ? t('coop.role_host') : t('coop.role_guest')}</span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="dlg-btns">
+            <button class="dlg-btn gold" onclick="SocialCoop.copyCoopCode()">📋 ${t('coop.copy_code')}</button>
+            <button class="dlg-btn green" onclick="SocialCoop.inviteCoopTelegram()">✈️ ${t('coop.invite_tg')}</button>
+            <button class="dlg-btn red" onclick="SocialCoop.leaveCoopRoom()">🚪 ${this.isGuest ? t('coop.return_base') : t('coop.close_room')}</button>
+          </div>
+        </div>
+        <div class="tribes-hint">${t('coop.help_rules')}</div>
+      `;
+      return;
+    }
+
+    box.innerHTML = `
+      <div class="coop-two-cards">
+        <div class="citadel-action-box" style="border-color:rgba(34,211,238,0.5);">
+          <div style="font-size:12.5px; font-weight:900; color:#67e8f9; margin-bottom:5px;">👑 ${t('coop.invite_title')}</div>
+          <div style="font-size:10.5px; color:#cbd5e1; margin-bottom:8px;">${t('coop.invite_desc')}</div>
+          <button class="dlg-btn gold" style="width:100%;" onclick="SocialCoop.createCoopRoom()">✨ ${t('coop.create_btn')}</button>
+        </div>
+        <div class="citadel-action-box" style="border-color:rgba(74,222,128,0.5);">
+          <div style="font-size:12.5px; font-weight:900; color:#6ee7b7; margin-bottom:5px;">🚪 ${t('coop.join_title')}</div>
+          <div style="font-size:10.5px; color:#cbd5e1; margin-bottom:6px;">${t('coop.join_desc')}</div>
+          <input id="coopCodeInput" class="clan-input ltr-num" maxlength="8" placeholder="VAL-482" style="margin-bottom:7px; text-transform:uppercase;">
+          <button class="dlg-btn green" style="width:100%;" onclick="SocialCoop.joinCoopRoom()">🗺️ ${t('coop.join_btn')}</button>
+        </div>
+      </div>
+      <div class="tribes-hint" style="margin-top:8px;">${t('coop.help_rules')}</div>
+    `;
+  },
+
+  // =========================================================================
+  // ДРУЗЬЯ ПО #ID, ЛИЧНЫЕ СООБЩЕНИЯ (СМС) И ПОДАРКИ
+  // =========================================================================
+  async refreshFriends() {
+    if (!OnlineClient?.connected) {
+      if (state?.activePanel === 'friends') this.renderFriendsPanel();
+      return;
+    }
+    const r = await OnlineClient.api('/api/friends');
+    if (r?.ok && r.data?.data) {
+      this.friendsData = r.data.data;
+      this.updateUnreadBadges();
+      if (state?.activePanel === 'friends') this.renderFriendsPanel();
+    }
+  },
+
+  updateUnreadBadges() {
+    const unread = (this.friendsData?.totalUnread || 0)
+      + (this.friendsData?.incomingRequests?.length || 0)
+      + (this.friendsData?.pendingGifts?.length || 0);
+    const badge = document.getElementById('menuFriendsBadge');
+    if (badge) {
+      badge.style.display = unread > 0 ? 'inline-flex' : 'none';
+      badge.textContent = String(unread);
+    }
+    const menuDot = document.getElementById('btnMenuUnreadDot');
+    if (menuDot) menuDot.style.display = unread > 0 ? 'inline-block' : 'none';
+  },
+
+  copyMyPublicId() {
+    const pid = this.friendsData?.myPublicId || OnlineClient?.profile?.publicId || '#10000';
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(pid).catch(() => {});
+    SoundEngine.playClick();
+    addFloatingText(player.x, player.y - 44, t('friends.id_copied', { id: pid }), '#4ade80');
+  },
+
+  async sendFriendRequest() {
+    const q = (document.getElementById('friendSearchInput')?.value || '').trim();
+    if (!q) return;
+    const r = await OnlineClient.api('/api/friends/request', 'POST', { query: q });
+    if (!r?.ok) {
+      addFloatingText(player.x, player.y - 44, r?.data?.error || t('friends.not_found'), '#f87171');
+      return;
+    }
+    this.friendsData = r.data.data;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 48, t('friends.req_sent'), '#4ade80');
+    this.renderFriendsPanel();
+  },
+
+  async respondFriendRequest(requestId, accept) {
+    const r = await OnlineClient.api('/api/friends/respond', 'POST', { requestId, accept });
+    if (r?.ok && r.data?.data) {
+      this.friendsData = r.data.data;
+      SoundEngine.playClick();
+      this.updateUnreadBadges();
+      this.renderFriendsPanel();
+    }
+  },
+
+  async openDm(friendUserId, friendName) {
+    this.activeDmFriendId = friendUserId;
+    this.activeDmFriendName = friendName;
+    const r = await OnlineClient.api(`/api/dm/${encodeURIComponent(friendUserId)}`);
+    this.dmMessages = r?.ok ? (r.data.messages || []) : [];
+    await this.refreshFriends();
+    this.renderFriendsPanel();
+    const log = document.getElementById('dmChatLog');
+    if (log) log.scrollTop = log.scrollHeight;
+  },
+
+  closeDm() {
+    this.activeDmFriendId = null;
+    this.dmMessages = [];
+    this.renderFriendsPanel();
+  },
+
+  async sendDmMessage() {
+    const inp = document.getElementById('dmMessageInput');
+    const text = (inp?.value || '').trim();
+    if (!text || !this.activeDmFriendId) return;
+    inp.value = '';
+    const r = await OnlineClient.api('/api/dm/send', 'POST', { toUserId: this.activeDmFriendId, text });
+    if (r?.ok && r.data?.message) {
+      if (!this.dmMessages.some(m => m.id === r.data.message.id)) this.dmMessages.push(r.data.message);
+      this.renderFriendsPanel();
+      const log = document.getElementById('dmChatLog');
+      if (log) log.scrollTop = log.scrollHeight;
+    }
+  },
+
+  async sendFriendGift(toUserId, giftKind = 'daily_free') {
+    const costMap = { coins: { gold: 50 }, food: { bread: 2 }, steel: { steel: 8 }, crystal: { energy_crystals: 1 } };
+    const cost = costMap[giftKind];
+    if (cost && typeof EndgameSystem !== 'undefined' && !EndgameSystem.hasCost(cost)) {
+      addFloatingText(player.x, player.y - 44, t('msg.not_enough_res'), '#f87171');
+      return;
+    }
+    const r = await OnlineClient.api('/api/friends/gift', 'POST', { toUserId, giftKind });
+    if (!r?.ok) {
+      addFloatingText(player.x, player.y - 44, r?.data?.error || t('friends.gift_limit_err'), '#f87171');
+      return;
+    }
+    if (cost && typeof EndgameSystem !== 'undefined') EndgameSystem.spendCost(cost);
+    this.friendsData = r.data.data;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 48, t('friends.gift_sent_toast'), '#fde047');
+    if (typeof updateHUD === 'function') updateHUD();
+    this.renderFriendsPanel();
+  },
+
+  async claimFriendGift(giftId) {
+    const r = await OnlineClient.api(`/api/friends/gift/${giftId}/claim`, 'POST', {});
+    if (!r?.ok) return;
+    Object.entries(r.data.reward || {}).forEach(([k, v]) => {
+      if (k === 'energy_crystals') state.energy_crystals = (state.energy_crystals || 0) + v;
+      else if (typeof addCappedResource === 'function') addCappedResource(k, v);
+      else state[k] = (state[k] || 0) + v;
+    });
+    this.friendsData = r.data.data;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 52, `🎁 ${r.data.senderName}`, '#4ade80');
+    this.updateUnreadBadges();
+    if (typeof updateHUD === 'function') updateHUD();
+    this.renderFriendsPanel();
+  },
+
+  renderFriendsPanel() {
+    const box = document.getElementById('friendsPanelBody');
+    if (!box) return;
+    if (!OnlineClient?.connected) {
+      box.innerHTML = `<div class="tribes-hint">${t('online.need_server')}</div>`;
+      return;
+    }
+    const d = this.friendsData || { myPublicId: OnlineClient.profile?.publicId || '#10000', friends: [], incomingRequests: [], pendingGifts: [], giftsSentToday: 0, maxGiftsPerDay: 5 };
+
+    if (this.activeDmFriendId) {
+      const myId = OnlineClient.auth?.userId;
+      box.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+          <button class="tribe-btn" onclick="SocialCoop.closeDm()">← ${t('common.back')}</button>
+          <span style="font-weight:900; color:#fde047;">💬 ${escapeHtml(this.activeDmFriendName)}</span>
+        </div>
+        <div class="clan-chat-log" id="dmChatLog" style="height:220px;">
+          ${this.dmMessages.length === 0
+            ? `<div style="font-size:11px; color:#94a3b8; text-align:center; padding:16px;">${t('friends.dm_empty')}</div>`
+            : this.dmMessages.map(m => `
+              <div class="chat-msg ${m.sender_id === myId ? 'mine' : ''}">
+                <div class="chat-msg-head"><span class="chat-author">${escapeHtml(m.sender_name)}</span></div>
+                <div class="chat-msg-text">${escapeHtml(m.text)}</div>
+              </div>
+            `).join('')}
+        </div>
+        <div style="display:flex; gap:6px; margin-top:7px;">
+          <input id="dmMessageInput" class="clan-input" maxlength="280" placeholder="${t('friends.dm_ph')}" onkeydown="if(event.key==='Enter') SocialCoop.sendDmMessage()">
+          <button class="dlg-btn green" onclick="SocialCoop.sendDmMessage()">➤</button>
+        </div>
+      `;
+      return;
+    }
+
+    const giftsHtml = (d.pendingGifts || []).length > 0 ? `
+      <div class="storage-col" style="margin-bottom:8px; border-color:#fbbf24;">
+        <div class="storage-col-head" style="color:#fde047;">🎁 ${t('friends.pending_gifts')}</div>
+        ${d.pendingGifts.map(g => {
+          const rwTxt = Object.entries(g.reward || {}).map(([k, v]) => `+${v} ${getResName(k)}`).join(', ');
+          return `
+            <div class="clan-gift-card">
+              <span><b>${escapeHtml(g.sender_name)}</b>: ${rwTxt}</span>
+              <button class="transfer-btn" onclick="SocialCoop.claimFriendGift(${g.id})">${t('pass.claim_btn')}</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
+
+    const reqHtml = (d.incomingRequests || []).length > 0 ? `
+      <div class="storage-col" style="margin-bottom:8px; border-color:#60a5fa;">
+        <div class="storage-col-head" style="color:#93c5fd;">📩 ${t('friends.incoming_head')}</div>
+        ${d.incomingRequests.map(rq => `
+          <div class="lb-row">
+            <span><b>${escapeHtml(rq.name)}</b> <small class="ltr-num" style="color:#93c5fd;">${escapeHtml(rq.publicId)}</small></span>
+            <div style="display:flex; gap:5px;">
+              <button class="transfer-btn" onclick="SocialCoop.respondFriendRequest(${rq.requestId}, true)">✅</button>
+              <button class="tribe-btn red" style="padding:3px 7px;" onclick="SocialCoop.respondFriendRequest(${rq.requestId}, false)">✕</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    box.innerHTML = `
+      <div class="referral-card" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div>
+          <div style="font-size:11px; color:#cbd5e1;">${t('friends.your_id')}</div>
+          <div class="ltr-num" style="font-size:15px; font-weight:900; color:#fde047;">${escapeHtml(d.myPublicId)} · ${escapeHtml(state.playerName || d.myName)}</div>
+        </div>
+        <button class="dlg-btn gold" onclick="SocialCoop.copyMyPublicId()">📋 ${t('friends.copy_id')}</button>
+      </div>
+
+      <div style="display:flex; gap:6px; margin-bottom:8px;">
+        <input id="friendSearchInput" class="clan-input ltr-num" placeholder="${t('friends.search_ph')}" onkeydown="if(event.key==='Enter') SocialCoop.sendFriendRequest()">
+        <button class="dlg-btn green" onclick="SocialCoop.sendFriendRequest()">➕ ${t('friends.add_btn')}</button>
+      </div>
+
+      ${giftsHtml}
+      ${reqHtml}
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+        <span class="storage-col-head" style="color:#6ee7b7;">👥 ${t('friends.list_head', { n: (d.friends || []).length })}</span>
+        <span class="ltr-num" style="font-size:10px; color:#fde68a;">🎁 ${d.giftsSentToday}/${d.maxGiftsPerDay} UTC</span>
+      </div>
+      ${(d.friends || []).length === 0
+        ? `<div class="tribes-hint">${t('friends.empty_list')}</div>`
+        : d.friends.map(fr => `
+          <div class="lb-row" style="flex-wrap:wrap; gap:6px;">
+            <div>
+              <span class="member-status-dot ${fr.isOnline ? 'on' : 'off'}"></span>
+              <b>${escapeHtml(fr.name)}</b> <small class="ltr-num" style="color:#93c5fd;">${escapeHtml(fr.publicId)}</small>
+            </div>
+            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+              <button class="tribe-btn blue" onclick="SocialCoop.openDm('${escapeHtml(fr.userId)}','${escapeHtml(fr.name)}')">💬 ${t('friends.dm_btn')}${fr.unreadCount > 0 ? ` (${fr.unreadCount})` : ''}</button>
+              ${fr.giftedToday
+                ? `<span style="font-size:10px; color:#6ee7b7;">🎁 ✅</span>`
+                : `<button class="tribe-btn green" onclick="SocialCoop.sendFriendGift('${escapeHtml(fr.userId)}','daily_free')">🎁 ${t('friends.gift_free')}</button>
+                   <button class="tribe-btn" onclick="SocialCoop.sendFriendGift('${escapeHtml(fr.userId)}','steel')">🔩</button>`}
+            </div>
+          </div>
+        `).join('')}
+    `;
+  },
+
+  checkCoopDeepLink() {
+    try {
+      const webApp = typeof getTelegramWebApp === 'function' ? getTelegramWebApp() : null;
+      const qs = new URLSearchParams(window.location.search);
+      const startParam = webApp?.initDataUnsafe?.start_param || qs.get('startapp') || qs.get('coop') || '';
+      if (startParam && startParam.startsWith('coop_')) {
+        const code = startParam.slice(5).trim();
+        if (code) setTimeout(() => this.joinCoopRoom(code), 900);
+      }
+    } catch {}
+  }
+};
