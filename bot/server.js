@@ -34,7 +34,8 @@ const BOT_USERNAME = (process.env.BOT_USERNAME || 'ValleyChroniclesBot').replace
 const WEBAPP_URL = (process.env.WEBAPP_URL || '').trim();
 const CHANNEL_URL = (process.env.CHANNEL_URL || '').trim();
 const ADMIN_ID = (process.env.ADMIN_ID || '').trim();
-const ALLOW_DEV_AUTH = !BOT_TOKEN || process.env.ALLOW_DEV_AUTH === '1';
+const IS_PROD = process.env.NODE_ENV === 'production';
+const ALLOW_DEV_AUTH = !IS_PROD && (!BOT_TOKEN || process.env.ALLOW_DEV_AUTH === '1');
 
 const BOSS_MAX_HP = Number(process.env.BOSS_MAX_HP) || 250000;
 const BOSS_INTERVAL_MS = (Number(process.env.BOSS_INTERVAL_HOURS) || 4) * 3600 * 1000;
@@ -286,7 +287,8 @@ const EXTRA_PLAYER_COLS = [
   "auto_drill_claimed_at INTEGER NOT NULL DEFAULT 0",
   "tech_levels_json TEXT NOT NULL DEFAULT '{\"economy\":0,\"engineering\":0,\"military\":0}'",
   "tech_research_json TEXT NOT NULL DEFAULT '{}'",
-  "return_stone_owned INTEGER NOT NULL DEFAULT 0"
+  "return_stone_owned INTEGER NOT NULL DEFAULT 0",
+  "telegram_id TEXT DEFAULT NULL"
 ];
 for (const colDef of EXTRA_PLAYER_COLS) {
   try { db.exec(`ALTER TABLE players ADD COLUMN ${colDef}`); } catch {}
@@ -482,7 +484,7 @@ function seedRivalBasesIfEmpty() {
 seedRivalBasesIfEmpty();
 
 // =========================================================================
-// 3. АВТОРИЗАЦИЯ TELEGRAM WEBAPP INITDATA + БЕЗОПАСНЫЙ DEV-РЕЖИМ
+// 3. АВТОРИЗАЦИЯ TELEGRAM WEBAPP INITDATA + УНИКАЛЬНЫЕ GUEST-СЕССИИ (БЕЗ ОБЩЕГО ID!)
 // =========================================================================
 function verifyTelegramInitData(initDataRaw) {
   if (!initDataRaw || !BOT_TOKEN) return null;
@@ -493,7 +495,8 @@ function verifyTelegramInitData(initDataRaw) {
 
     const authDate = Number(params.get('auth_date') || 0);
     const nowSec = Math.floor(Date.now() / 1000);
-    if (authDate > 0 && Math.abs(nowSec - authDate) > 86400) return null;
+    // Допускаем до 7 дней для свёрнутых Mini App, при этом строго проверяя HMAC-SHA256 подпись
+    if (authDate > 0 && Math.abs(nowSec - authDate) > 7 * 86400) return null;
 
     const pairs = [];
     for (const [k, v] of params.entries()) {
@@ -517,43 +520,120 @@ function verifyTelegramInitData(initDataRaw) {
       || userObj.username || `Hero_${userObj.id}`;
     return {
       userId: `tg_${userObj.id}`,
+      telegramId: String(userObj.id),
       name: fullName.slice(0, 22),
       username: userObj.username ? `@${userObj.username}` : '',
       lang: normalizeLang(userObj.language_code),
-      isDev: false
+      isDev: false,
+      authSource: 'telegram-hmac'
     };
   } catch {
     return null;
   }
 }
 
-function authenticateCredentials({ initData, devUser, devName }) {
-  if (initData && BOT_TOKEN) {
-    const tgUser = verifyTelegramInitData(initData);
-    if (tgUser) return tgUser;
-    if (!ALLOW_DEV_AUTH) return null;
+function parseUnverifiedTelegramUser(initDataRaw, telegramId, telegramUser) {
+  try {
+    if (initDataRaw) {
+      const params = new URLSearchParams(initDataRaw);
+      const userRaw = params.get('user');
+      const u = userRaw ? JSON.parse(userRaw) : null;
+      if (u && u.id) {
+        const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ').trim() || u.username || `Hero_${u.id}`;
+        return {
+          userId: `tg_${u.id}`,
+          telegramId: String(u.id),
+          name: fullName.slice(0, 22),
+          username: u.username ? `@${u.username}` : '',
+          lang: normalizeLang(u.language_code),
+          isDev: !IS_PROD,
+          authSource: 'telegram-unverified'
+        };
+      }
+    }
+    let uObj = telegramUser;
+    if (typeof uObj === 'string' && uObj) {
+      try { uObj = JSON.parse(decodeURIComponent(uObj)); } catch { uObj = safeJsonParse(uObj, null); }
+    }
+    const cleanTgId = String(uObj?.id || telegramId || '').replace(/[^0-9]/g, '').slice(0, 24);
+    if (cleanTgId) {
+      const fullName = [uObj?.first_name, uObj?.last_name].filter(Boolean).join(' ').trim()
+        || uObj?.username || `Hero_${cleanTgId}`;
+      return {
+        userId: `tg_${cleanTgId}`,
+        telegramId: cleanTgId,
+        name: fullName.slice(0, 22),
+        username: uObj?.username ? `@${uObj.username}` : '',
+        lang: normalizeLang(uObj?.language_code),
+        isDev: !IS_PROD,
+        authSource: 'telegram-id'
+      };
+    }
+  } catch {}
+  return null;
+}
+
+function authenticateCredentials({ initData, telegramId, telegramUser, guestId, devUser, devName }) {
+  // 1) Telegram Mini App initData с криптографической проверкой подписи BOT_TOKEN
+  if (initData) {
+    if (BOT_TOKEN) {
+      const tgUser = verifyTelegramInitData(initData);
+      if (tgUser) return tgUser;
+      // В продакшене при наличии BOT_TOKEN невалидная подпись строго отклоняется (401)!
+      if (IS_PROD) return null;
+    } else {
+      // Если BOT_TOKEN ещё не задан в env, всё равно выделяем уникального пользователя по его Telegram ID
+      const parsed = parseUnverifiedTelegramUser(initData, telegramId, telegramUser);
+      if (parsed) return parsed;
+    }
   }
-  if (ALLOW_DEV_AUTH) {
-    const rawId = String(devUser || 'dev_local_1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'dev_local_1';
-    const cleanName = String(devName || rawId).trim().slice(0, 22) || 'Герой';
-    return { userId: rawId, name: cleanName, username: '', lang: 'ru', isDev: true };
+
+  // 2) Переданный telegramId без initData (разрешено только вне строгого продакшена с BOT_TOKEN)
+  if ((telegramId || telegramUser) && !(IS_PROD && BOT_TOKEN)) {
+    const parsed = parseUnverifiedTelegramUser('', telegramId, telegramUser);
+    if (parsed) return parsed;
   }
+
+  // 3) Обычный браузер вне Telegram: строго уникальный guest_<uuid> из localStorage клиента
+  const cleanGuest = String(guestId || '').trim();
+  if (/^guest_[a-zA-Z0-9_-]{8,64}$/.test(cleanGuest)) {
+    return {
+      userId: cleanGuest,
+      telegramId: null,
+      name: `Hero_${cleanGuest.slice(-4).toUpperCase()}`,
+      username: '',
+      lang: 'ru',
+      isDev: !IS_PROD,
+      authSource: 'guest-uuid'
+    };
+  }
+
+  // 4) Явный локальный dev-режим (только когда передан явный devUser; НИКАКОГО общего дефолтного ID!)
+  if (ALLOW_DEV_AUTH && devUser) {
+    const rawId = String(devUser).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    if (rawId) {
+      const cleanName = String(devName || rawId).trim().slice(0, 22) || 'Герой';
+      return { userId: rawId, telegramId: null, name: cleanName, username: '', lang: 'ru', isDev: true, authSource: 'dev' };
+    }
+  }
+
   return null;
 }
 
 function ensurePlayerRow(auth) {
   const now = Date.now();
+  const tgIdVal = auth.telegramId || (String(auth.userId).startsWith('tg_') ? String(auth.userId).slice(3) : null);
   let row = db.prepare('SELECT * FROM players WHERE user_id = ?').get(auth.userId);
   if (!row) {
     const defRes = { gold: 90, wood: 36, stone: 28, coal: 48, iron: 24, steel: 0, provisions: 36, parts: 0, blueprints: 0, speedups: 3 };
     db.prepare(`
-      INSERT INTO players (user_id, name, username, lang, furnace_lv, xp, level, resources_json, created_at, last_seen, last_visit_at, updated_at)
-      VALUES (?, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)
-    `).run(auth.userId, auth.name, auth.username || '', auth.lang || 'ru', JSON.stringify(defRes), now, now, now, now);
+      INSERT INTO players (user_id, telegram_id, name, username, lang, furnace_lv, xp, level, resources_json, created_at, last_seen, last_visit_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, 0, 1, ?, ?, ?, ?, ?)
+    `).run(auth.userId, tgIdVal, auth.name, auth.username || '', auth.lang || 'ru', JSON.stringify(defRes), now, now, now, now);
     row = db.prepare('SELECT * FROM players WHERE user_id = ?').get(auth.userId);
   } else {
-    db.prepare("UPDATE players SET last_seen = ?, username = COALESCE(NULLIF(?, ''), username) WHERE user_id = ?")
-      .run(now, auth.username || '', auth.userId);
+    db.prepare("UPDATE players SET last_seen = ?, telegram_id = COALESCE(telegram_id, ?), username = COALESCE(NULLIF(?, ''), username) WHERE user_id = ?")
+      .run(now, tgIdVal, auth.username || '', auth.userId);
   }
   return row;
 }
@@ -879,10 +959,13 @@ app.post('/api/telegram/webhook', (req, res) => {
 function requireAuth(req, res, next) {
   const auth = authenticateCredentials({
     initData: req.header('X-Telegram-Init-Data') || '',
+    telegramId: req.header('X-Telegram-User-Id') || '',
+    telegramUser: req.header('X-Telegram-User') || '',
+    guestId: req.header('X-Guest-Id') || '',
     devUser: req.header('X-Dev-User') || req.query.devUser || '',
     devName: req.header('X-Dev-Name') || req.query.devName || ''
   });
-  if (!auth) return res.status(401).json({ error: 'Unauthorized: invalid Telegram initData' });
+  if (!auth) return res.status(401).json({ error: 'Unauthorized: unique Telegram initData or guest session required' });
   req.auth = auth;
   req.playerRow = ensurePlayerRow(auth);
   next();
@@ -2136,6 +2219,9 @@ io.use((socket, next) => {
   const a = socket.handshake.auth || {};
   const auth = authenticateCredentials({
     initData: a.initData || '',
+    telegramId: a.telegramId || '',
+    telegramUser: a.telegramUser || null,
+    guestId: a.guestId || '',
     devUser: a.devUser || '',
     devName: a.devName || ''
   });

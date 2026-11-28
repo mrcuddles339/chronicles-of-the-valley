@@ -6,6 +6,121 @@ function getTelegramWebApp() {
   return (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
 }
 const tg = getTelegramWebApp();
+try { window.Telegram?.WebApp?.ready(); } catch (e) {}
+
+const GUEST_UID_STORAGE_KEY = 'valley_guest_uid_v1';
+
+function generateGuestUuid() {
+  try {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return `guest_${window.crypto.randomUUID().replace(/-/g, '')}`;
+    }
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      const buf = new Uint8Array(16);
+      window.crypto.getRandomValues(buf);
+      return 'guest_' + Array.from(buf, b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (e) {}
+  return `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function getOrCreateGuestUserId() {
+  try {
+    let saved = localStorage.getItem(GUEST_UID_STORAGE_KEY);
+    if (!saved || !/^guest_[a-zA-Z0-9_-]{8,64}$/.test(saved)) {
+      saved = generateGuestUuid();
+      localStorage.setItem(GUEST_UID_STORAGE_KEY, saved);
+    }
+    return saved;
+  } catch (e) {
+    if (!window.__valleySessionGuestId) window.__valleySessionGuestId = generateGuestUuid();
+    return window.__valleySessionGuestId;
+  }
+}
+
+function getClientIdentity() {
+  const webApp = getTelegramWebApp();
+  const tgUser = webApp?.initDataUnsafe?.user;
+  const initData = typeof webApp?.initData === 'string' ? webApp.initData : '';
+
+  // 1) Приоритет №1: Telegram Mini App — всегда используем строго уникальный Telegram user.id!
+  if (tgUser && tgUser.id) {
+    const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim()
+      || tgUser.username || `Hero_${tgUser.id}`;
+    return {
+      mode: 'telegram',
+      isTelegram: true,
+      isGuest: false,
+      userId: `tg_${tgUser.id}`,
+      telegramId: String(tgUser.id),
+      initData,
+      tgUser: {
+        id: tgUser.id,
+        first_name: tgUser.first_name || '',
+        last_name: tgUser.last_name || '',
+        username: tgUser.username || '',
+        language_code: tgUser.language_code || ''
+      },
+      name: fullName.slice(0, 22),
+      username: tgUser.username ? `@${tgUser.username}` : '',
+      lang: tgUser.language_code || ''
+    };
+  }
+
+  // 2) Явный dev-параметр в URL (?devUser=...) для локального тестирования нескольких вкладок
+  try {
+    const qs = new URLSearchParams(window.location.search);
+    const qUser = (qs.get('devUser') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    const qName = (qs.get('devName') || '').trim().slice(0, 22);
+    if (qUser) {
+      sessionStorage.setItem('valley_dev_user', qUser);
+      if (qName) sessionStorage.setItem('valley_dev_name', qName);
+      return {
+        mode: 'dev',
+        isTelegram: false,
+        isGuest: false,
+        userId: qUser,
+        telegramId: '',
+        initData: '',
+        tgUser: null,
+        name: qName || qUser,
+        username: '',
+        lang: ''
+      };
+    }
+    const ssUser = (sessionStorage.getItem('valley_dev_user') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    const ssName = (sessionStorage.getItem('valley_dev_name') || '').trim().slice(0, 22);
+    if (ssUser) {
+      return {
+        mode: 'dev',
+        isTelegram: false,
+        isGuest: false,
+        userId: ssUser,
+        telegramId: '',
+        initData: '',
+        tgUser: null,
+        name: ssName || ssUser,
+        username: '',
+        lang: ''
+      };
+    }
+  } catch (e) {}
+
+  // 3) Обычный браузер вне Telegram: уникальный случайный guest_<uuid> в localStorage
+  const guestId = getOrCreateGuestUserId();
+  return {
+    mode: 'guest',
+    isTelegram: false,
+    isGuest: true,
+    userId: guestId,
+    telegramId: '',
+    initData: '',
+    tgUser: null,
+    name: 'Герой',
+    username: '',
+    lang: ''
+  };
+}
 const IS_MOBILE_DEVICE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
   (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 900);
 
@@ -2235,11 +2350,10 @@ let isResettingSave = false;
 
 function getScopedSaveKey() {
   try {
-    const qs = new URLSearchParams(window.location.search);
-    const qUser = qs.get('devUser') || sessionStorage.getItem('valley_dev_user') || '';
-    if (qUser) return `${SAVE_KEY}_dev_${qUser.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    const webApp = getTelegramWebApp();
-    if (webApp?.initDataUnsafe?.user?.id) return `${SAVE_KEY}_tg_${webApp.initDataUnsafe.user.id}`;
+    const ident = getClientIdentity();
+    if (ident && ident.userId) {
+      return `${SAVE_KEY}_${ident.userId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    }
   } catch (e) {}
   return SAVE_KEY;
 }

@@ -50,19 +50,20 @@ const OnlineClient = {
   bossTimerInterval: null,
   devUser: '',
   devName: '',
+  clientIdentity: null,
 
   initIdentity() {
     try {
-      const qs = new URLSearchParams(window.location.search);
-      const qUser = qs.get('devUser');
-      const qName = qs.get('devName');
-      if (qUser) {
-        sessionStorage.setItem('valley_dev_user', qUser);
-        if (qName) sessionStorage.setItem('valley_dev_name', qName);
-      }
-      this.devUser = qUser || sessionStorage.getItem('valley_dev_user') || '';
-      this.devName = qName || sessionStorage.getItem('valley_dev_name') || '';
+      window.Telegram?.WebApp?.ready();
     } catch (e) {}
+    this.clientIdentity = typeof getClientIdentity === 'function' ? getClientIdentity() : null;
+    if (this.clientIdentity?.mode === 'dev') {
+      this.devUser = this.clientIdentity.userId;
+      this.devName = this.clientIdentity.name;
+    } else {
+      this.devUser = '';
+      this.devName = '';
+    }
   },
 
   isServerAvailable() {
@@ -71,10 +72,17 @@ const OnlineClient = {
 
   getHeaders() {
     const h = { 'Content-Type': 'application/json' };
-    const webApp = typeof getTelegramWebApp === 'function' ? getTelegramWebApp() : null;
-    if (webApp?.initData) h['X-Telegram-Init-Data'] = webApp.initData;
-    if (this.devUser) h['X-Dev-User'] = this.devUser;
-    if (this.devName) h['X-Dev-Name'] = this.devName;
+    const ident = (typeof getClientIdentity === 'function' ? getClientIdentity() : null) || this.clientIdentity;
+    if (ident?.isTelegram) {
+      if (ident.initData) h['X-Telegram-Init-Data'] = ident.initData;
+      if (ident.telegramId) h['X-Telegram-User-Id'] = ident.telegramId;
+      if (ident.tgUser) h['X-Telegram-User'] = encodeURIComponent(JSON.stringify(ident.tgUser));
+    } else if (ident?.isGuest && ident.userId) {
+      h['X-Guest-Id'] = ident.userId;
+    } else if (this.devUser) {
+      h['X-Dev-User'] = this.devUser;
+      if (this.devName) h['X-Dev-Name'] = this.devName;
+    }
     return h;
   },
 
@@ -211,12 +219,15 @@ const OnlineClient = {
   async connectSocket() {
     const ok = await this.loadSocketIoScript();
     if (!ok || typeof io !== 'function') return;
-    const webApp = typeof getTelegramWebApp === 'function' ? getTelegramWebApp() : null;
+    const ident = (typeof getClientIdentity === 'function' ? getClientIdentity() : null) || this.clientIdentity;
     this.socket = io({
       auth: {
-        initData: webApp?.initData || '',
-        devUser: this.devUser || '',
-        devName: this.devName || ''
+        initData: ident?.isTelegram ? (ident.initData || '') : '',
+        telegramId: ident?.isTelegram ? (ident.telegramId || '') : '',
+        telegramUser: ident?.isTelegram ? (ident.tgUser || null) : null,
+        guestId: ident?.isGuest ? (ident.userId || '') : '',
+        devUser: ident?.mode === 'dev' ? (this.devUser || '') : '',
+        devName: ident?.mode === 'dev' ? (this.devName || '') : ''
       },
       transports: ['websocket', 'polling']
     });
