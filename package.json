@@ -1,0 +1,21 @@
+{
+  "name": "valley-chronicles-online",
+  "version": "3.1.0",
+  "description": "Хроники Долины — Online Survival Strategy RPG (Express + Socket.io + SQLite + Telegram WebApp + Stars XTR)",
+  "main": "bot/server.js",
+  "scripts": {
+    "build": "node scripts/build_dist.js",
+    "start": "node bot/server.js",
+    "dev": "node bot/server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.7.0"
+  }
+}
