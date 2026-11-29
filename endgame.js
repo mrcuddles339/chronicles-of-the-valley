@@ -249,6 +249,14 @@ const EndgameSystem = {
     return Math.max(1, parseInt(state.scene.slice(4), 10) || 1);
   },
 
+  // Стартово доступно строго 3 этажа Шахты; углубление ниже 3-го этажа открывается прокачкой Бура (Ур.3+) и Технологии Инженерии (Ур.3+)!
+  getUnlockedMaxMineFloor() {
+    const pickLv = Math.max(1, Number(state?.pickTier || 1));
+    const engLv = Math.max(0, Number(state?.techLevels?.engineering || 0));
+    if (pickLv < 3 || engLv < 3) return 3;
+    return Math.min(500, 3 + (engLv - 2) * 2 + Math.max(0, pickLv - 3) * 2);
+  },
+
   syncDrillEnergy() {
     const now = Date.now();
     if (typeof state.drillEnergy !== 'number') state.drillEnergy = 100;
@@ -286,14 +294,16 @@ const EndgameSystem = {
     }
   },
 
-  async consumeDrillEnergyForMineHit(node, floorNum) {
+  async consumeDrillEnergyForMineHit(node, floorNum, energyCost = 5) {
     this.syncDrillEnergy();
-    if (state.drillEnergy < 5) {
+    const cost = Math.max(1, Number(energyCost || 5));
+    if (state.drillEnergy <= 0 || state.drillEnergy < cost) {
       addFloatingText(player.x, player.y - 44, t('mine.no_drill_energy'), '#f87171');
       return false;
     }
     const isCrystal = node?.type === 'mine_crystal_vein';
-    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) {
+    const isHeavy = node?.type === 'mine_rock_pile' || isCrystal;
+    if (isHeavy && typeof OnlineClient !== 'undefined' && OnlineClient.connected) {
       const r = await OnlineClient.api('/api/mine/drill-strike', 'POST', { floorNum, isCrystal });
       if (!r || !r.ok) {
         addFloatingText(player.x, player.y - 44, t('mine.no_drill_energy'), '#f87171');
@@ -310,8 +320,8 @@ const EndgameSystem = {
         addFloatingText(player.x, player.y - 68, `+${r.data.gainedBp} 📜`, '#fde047');
       }
     } else {
-      state.drillEnergy = Math.max(0, state.drillEnergy - 5);
-      if (state.drillEnergy === 95) state.drillUpdatedAt = Date.now();
+      state.drillEnergy = Math.max(0, state.drillEnergy - cost);
+      if (state.drillEnergy < 100 && !state.drillUpdatedAt) state.drillUpdatedAt = Date.now();
       if (isCrystal) {
         const gain = Math.max(1, Math.floor(1 + floorNum / 4));
         state.energy_crystals = (state.energy_crystals || 0) + gain;
@@ -409,9 +419,9 @@ const EndgameSystem = {
     for (const item of state.mineRespawnQueue) {
       if (item.respawnAt <= now) {
         const sc = scenes[item.sceneKey];
-        if (sc && Array.isArray(sc.objects)) {
-          const exists = sc.objects.some(o => o.tx === item.obj.tx && o.ty === item.obj.ty);
-          if (!exists) sc.objects.push({ ...item.obj });
+        if (sc && Array.isArray(sc.resources)) {
+          const exists = sc.resources.some(o => o.tx === item.obj.tx && o.ty === item.obj.ty);
+          if (!exists) sc.resources.push({ tool: 'pickaxe', ...item.obj });
         }
       } else {
         stillWaiting.push(item);

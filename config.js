@@ -523,10 +523,17 @@ const SPRITE_PATHS = {
   war_icon: 'assets/war_icon.png',
   weather_icon: 'assets/weather_icon.png',
 
-  // Новые постройки базы выживания (ур. 1–3, обледенение, ловушки и слоты)
+  // Новые постройки базы выживания (Печь ур. 1–10, обледенение, ловушки и слоты)
   furnace_lv1: 'assets/furnace_lv1.png',
   furnace_lv2: 'assets/furnace_lv2.png',
   furnace_lv3: 'assets/furnace_lv3.png',
+  furnace_lv4: 'assets/furnace_lv4.png',
+  furnace_lv5: 'assets/furnace_lv5.png',
+  furnace_lv6: 'assets/furnace_lv6.png',
+  furnace_lv7: 'assets/furnace_lv7.png',
+  furnace_lv8: 'assets/furnace_lv8.png',
+  furnace_lv9: 'assets/furnace_lv9.png',
+  furnace_lv10: 'assets/furnace_lv10.png',
   furnace_frozen: 'assets/furnace_frozen.png',
   base_mine_lv1: 'assets/base_mine_lv1.png',
   base_mine_lv2: 'assets/base_mine_lv2.png',
@@ -578,17 +585,17 @@ const SPRITE_PATHS = {
   mine_seamless_floor: 'assets/mine_seamless_floor.png',
   world_boss_leviathan: 'assets/world_boss_leviathan.png',
 
-  // === БУДУЩИЕ АССЕТЫ ЭНДГЕЙМА (автопривязка без 404 через /api/media-manifest) ===
-  furnace_lvl_1: 'assets/furnace_lvl_1.png',
-  furnace_lvl_2: 'assets/furnace_lvl_2.png',
-  furnace_lvl_3: 'assets/furnace_lvl_3.png',
-  furnace_lvl_4: 'assets/furnace_lvl_4.png',
-  furnace_lvl_5: 'assets/furnace_lvl_5.png',
-  furnace_lvl_6: 'assets/furnace_lvl_6.png',
-  furnace_lvl_7: 'assets/furnace_lvl_7.png',
-  furnace_lvl_8: 'assets/furnace_lvl_8.png',
-  furnace_lvl_9: 'assets/furnace_lvl_9.png',
-  furnace_lvl_10: 'assets/furnace_lvl_10.png',
+  // === АКТУАЛЬНЫЕ АССЕТЫ ЭНДГЕЙМА И ПЕЧИ УР. 1–10 ===
+  furnace_lvl_1: 'assets/furnace_lv1.png',
+  furnace_lvl_2: 'assets/furnace_lv2.png',
+  furnace_lvl_3: 'assets/furnace_lv3.png',
+  furnace_lvl_4: 'assets/furnace_lv4.png',
+  furnace_lvl_5: 'assets/furnace_lv5.png',
+  furnace_lvl_6: 'assets/furnace_lv6.png',
+  furnace_lvl_7: 'assets/furnace_lv7.png',
+  furnace_lvl_8: 'assets/furnace_lv8.png',
+  furnace_lvl_9: 'assets/furnace_lv9.png',
+  furnace_lvl_10: 'assets/furnace_lv10.png',
   furnace_tempered_aura: 'assets/furnace_tempered_aura.png',
   energy_crystal_icon: 'assets/energy_crystal_icon.png',
   valley_blueprint_icon: 'assets/valley_blueprint_icon.png',
@@ -614,42 +621,9 @@ const SPRITE_PATHS = {
   guardian_crown_badge: 'assets/guardian_crown_badge.png'
 };
 
-// Фолбэк-карта для новых ассетов до момента, пока пользователь не загрузит PNG в assets/
-const FUTURE_SPRITE_FALLBACKS = {
-  furnace_lvl_1: 'furnace_lv1',
-  furnace_lvl_2: 'furnace_lv2',
-  furnace_lvl_3: 'furnace_lv3',
-  furnace_lvl_4: 'furnace_lv3',
-  furnace_lvl_5: 'furnace_lv3',
-  furnace_lvl_6: 'furnace_lv3',
-  furnace_lvl_7: 'furnace_lv3',
-  furnace_lvl_8: 'furnace_lv3',
-  furnace_lvl_9: 'furnace_lv3',
-  furnace_lvl_10: 'furnace_lv3',
-  furnace_tempered_aura: 'furnace_lv3',
-  energy_crystal_icon: 'diamond_ore',
-  valley_blueprint_icon: 'blueprint_icon',
-  speedup_5m_icon: 'speedup_clock_icon',
-  speedup_15m_icon: 'speedup_clock_icon',
-  speedup_1h_icon: 'speedup_clock_icon',
-  speedup_4h_icon: 'speedup_clock_icon',
-  mine_rock_pile: 'stone',
-  mine_crystal_vein: 'diamond_ore',
-  mine_boss_marauder: 'marauder_boss',
-  auto_drill_rig: 'base_mine_lv3',
-  drill_energy_icon: 'pickaxe_inventory',
-  tech_archive_building: 'forge',
-  tech_branch_economy: 'furnace_lv2',
-  tech_branch_engineering: 'parts_gear_icon',
-  tech_branch_military: 'war_icon',
-  tier_rank_1: 'steel_ingot_icon',
-  tier_rank_2: 'steel_ingot_icon',
-  tier_rank_3: 'steel_ingot_icon',
-  tier_rank_4: 'steel_ingot_icon',
-  tier_rank_5: 'steel_ingot_icon',
-  citadel_fortress: 'ice_citadel',
-  guardian_crown_badge: 'ancient_altar'
-};
+// Все эндгейм-текстуры и Печь ур. 1–10 уже добавлены в assets/ (фолбэк пуст, грузим напрямую)
+const FUTURE_SPRITE_FALLBACKS = {};
+const ASSET_CACHE_VER = '12';
 
 function resolveSpriteKey(rawName) {
   const aliased = ICON_ALIASES[rawName] || rawName;
@@ -809,12 +783,14 @@ let pendingChunkRebuildTimer = null;
 
 function buildImageCandidateUrls(rawPath) {
   if (!rawPath) return [];
-  const extMatch = rawPath.match(/\.(png|webp|jpe?g)$/i);
-  const base = extMatch ? rawPath.slice(0, -extMatch[0].length) : rawPath;
-  const primary = extMatch ? rawPath : `${base}.png`;
-  const list = [primary];
+  const cleanPath = rawPath.split('?')[0];
+  const extMatch = cleanPath.match(/\.(png|webp|jpe?g)$/i);
+  const base = extMatch ? cleanPath.slice(0, -extMatch[0].length) : cleanPath;
+  const primary = extMatch ? cleanPath : `${base}.png`;
+  const vSuffix = `?v=${ASSET_CACHE_VER}`;
+  const list = [`${primary}${vSuffix}`];
   IMAGE_EXTENSIONS.forEach(ext => {
-    const candidate = `${base}${ext}`;
+    const candidate = `${base}${ext}${vSuffix}`;
     if (!list.includes(candidate)) list.push(candidate);
   });
   return list;
@@ -999,8 +975,9 @@ function preloadBaseUiSprites() {
 
 function texIcon(rawKey, size = 20) {
   const name = resolveSpriteKey(rawKey);
-  const src = SPRITES[name]?.src || SPRITE_PATHS[name];
-  if (!src) return `<span style="font-size:${Math.round(size * 0.72)}px;">📦</span>`;
+  const rawSrc = SPRITES[name]?.src || SPRITE_PATHS[name];
+  if (!rawSrc) return `<span style="font-size:${Math.round(size * 0.72)}px;">📦</span>`;
+  const src = rawSrc.includes('?') ? rawSrc : `${rawSrc}?v=${ASSET_CACHE_VER}`;
   return `<img src="${src}" data-sprite-key="${name}" data-ext-step="0" data-retries="0" decoding="async" style="width:${size}px;height:${size}px;object-fit:contain;vertical-align:middle;" onerror="handleIconImgError(this)">`;
 }
 
@@ -1101,6 +1078,7 @@ const TUTORIAL_STEPS = [
 const BASE_TOOLS_CATALOG = [
   { id: 'axe', name: 'Топор', icon: 'axe_inventory', alwaysOwned: true },
   { id: 'pickaxe', name: 'Кирка', icon: 'pickaxe_inventory', alwaysOwned: true },
+  { id: 'drill', name: 'Бур', icon: 'drill_energy_icon', alwaysOwned: true },
   { id: 'sword', name: 'Меч', icon: 'sword_inventory', alwaysOwned: true },
   { id: 'shovel', name: 'Лопата', icon: 'shovel_inventory', alwaysOwned: true },
   { id: 'hoe', name: 'Мотыга', icon: 'hoe_inventory', alwaysOwned: true },

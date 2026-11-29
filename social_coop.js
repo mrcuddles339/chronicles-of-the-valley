@@ -65,7 +65,34 @@ const SocialCoop = {
 
     socket.on('coop:mapUpdated', data => {
       if (this.isGuest && data?.mapSnapshot) {
-        this.applyGuestMapSnapshot(data.mapSnapshot);
+        this.applyGuestMapSnapshot(data.mapSnapshot, data.worldSeed || null);
+      }
+    });
+
+    // Мгновенная синхронизация всех мутаций карты/Шахты между игроками в комнате!
+    socket.on('coop:worldEvent', ev => {
+      if (!ev || !ev.kind) return;
+      const scKey = ev.scene || 'world';
+      const sc = typeof scenes !== 'undefined' ? scenes[scKey] : null;
+
+      if (ev.kind === 'res_hit' && sc && Array.isArray(sc.resources)) {
+        const r = sc.resources.find(x => x.uid === ev.uid || (x.tx === ev.tx && x.ty === ev.ty));
+        if (r && typeof ev.hp === 'number') r.hp = ev.hp;
+      } else if (ev.kind === 'res_destroy' && sc && Array.isArray(sc.resources)) {
+        const idx = sc.resources.findIndex(x => x.uid === ev.uid || (x.tx === ev.tx && x.ty === ev.ty));
+        if (idx !== -1) sc.resources.splice(idx, 1);
+      } else if (ev.kind === 'cave_in' && sc && Array.isArray(sc.resources) && ev.node) {
+        if (!sc.resources.some(x => x.tx === ev.node.tx && x.ty === ev.node.ty)) {
+          sc.resources.push({ ...ev.node });
+        }
+      } else if (ev.kind === 'chest_update' && ev.chestUid && typeof state !== 'undefined') {
+        if (!state.chestStorage) state.chestStorage = {};
+        state.chestStorage[ev.chestUid] = { ...(ev.contents || {}) };
+        if (state.activeChestUid === ev.chestUid && typeof renderChestAndInventoryUI === 'function') {
+          renderChestAndInventoryUI();
+        }
+      } else if (ev.kind === 'crop_update' && typeof state !== 'undefined' && Array.isArray(ev.crops)) {
+        state.crops = ev.crops.map(c => ({ ...c }));
       }
     });
 
@@ -148,11 +175,21 @@ const SocialCoop = {
     });
   },
 
+  emitWorldEvent(kind, data = {}) {
+    if (!this.roomCode || !OnlineClient?.socket) return;
+    OnlineClient.socket.emit('coop:worldEvent', {
+      kind,
+      scene: data.scene || state?.scene || 'world',
+      ...data
+    });
+  },
+
   buildHostMapSnapshot() {
     return {
-      buildings: (scenes.world.buildings || []).slice(0, 120).map(b => ({ ...b })),
-      crops: (state.crops || []).slice(0, 80).map(c => ({ ...c })),
-      resources: (scenes.world.resources || []).filter(r => r.tx >= 175 && r.tx <= 245 && r.ty >= 120 && r.ty <= 185).slice(0, 160).map(r => ({ ...r })),
+      worldSeed: state.worldSeed || 133742,
+      buildings: (scenes.world.buildings || []).slice(0, 140).map(b => ({ ...b })),
+      crops: (state.crops || []).slice(0, 100).map(c => ({ ...c })),
+      resources: (scenes.world.resources || []).filter(r => r.tx >= 170 && r.tx <= 250 && r.ty >= 115 && r.ty <= 190).slice(0, 200).map(r => ({ ...r })),
       raidEnemies: (state.activeRaidEnemies || []).map(e => ({ uid: e.uid, sprite: e.sprite, name: e.name, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, isBoss: e.isBoss })),
       hostName: state.playerName
     };
@@ -163,12 +200,48 @@ const SocialCoop = {
     OnlineClient.socket.emit('coop:mapSync', { mapSnapshot: this.buildHostMapSnapshot() });
   },
 
-  applyGuestMapSnapshot(snap) {
+  applyCoopWorldDeltas(removedList, extraList, chestUpdates) {
+    if (Array.isArray(removedList)) {
+      removedList.forEach(entry => {
+        const [scKey, uid] = String(entry).split(':');
+        const sc = scenes[scKey];
+        if (sc && Array.isArray(sc.resources)) {
+          const idx = sc.resources.findIndex(r => r.uid === uid);
+          if (idx !== -1) sc.resources.splice(idx, 1);
+        }
+      });
+    }
+    if (Array.isArray(extraList)) {
+      extraList.forEach(item => {
+        const sc = scenes[item.scene || 'world'];
+        if (sc && Array.isArray(sc.resources) && !sc.resources.some(r => r.tx === item.tx && r.ty === item.ty)) {
+          sc.resources.push({ ...item });
+        }
+      });
+    }
+    if (chestUpdates && typeof chestUpdates === 'object') {
+      Object.entries(chestUpdates).forEach(([cid, contents]) => {
+        state.chestStorage[cid] = { ...contents };
+      });
+    }
+  },
+
+  applyGuestMapSnapshot(snap, explicitSeed = null) {
     if (!snap || typeof scenes === 'undefined' || !scenes.world) return;
+    const hostSeed = explicitSeed || snap.worldSeed;
+    if (hostSeed && this.activeHostSeed !== hostSeed) {
+      this.activeHostSeed = hostSeed;
+      if (typeof generateWorldScene === 'function') generateWorldScene(hostSeed);
+      if (typeof generateMineFloor === 'function') {
+        generateMineFloor('mine1', 1, hostSeed);
+        generateMineFloor('mine2', 2, hostSeed);
+        generateMineFloor('mine3', 3, hostSeed);
+      }
+    }
     if (Array.isArray(snap.buildings)) scenes.world.buildings = snap.buildings.map(b => ({ ...b }));
     if (Array.isArray(snap.crops)) state.crops = snap.crops.map(c => ({ ...c }));
     if (Array.isArray(snap.resources)) {
-      const outer = (scenes.world.resources || []).filter(r => !(r.tx >= 175 && r.tx <= 245 && r.ty >= 120 && r.ty <= 185));
+      const outer = (scenes.world.resources || []).filter(r => !(r.tx >= 170 && r.tx <= 250 && r.ty >= 115 && r.ty <= 190));
       scenes.world.resources = [...outer, ...snap.resources.map(r => ({ ...r }))];
     }
     if (Array.isArray(snap.raidEnemies)) {
@@ -179,13 +252,21 @@ const SocialCoop = {
 
   restoreOwnWorldAfterCoop() {
     if (!this.savedOwnWorld) return;
-    scenes.world.buildings = this.savedOwnWorld.buildings;
-    scenes.world.resources = this.savedOwnWorld.resources;
-    state.crops = this.savedOwnWorld.crops;
-    state.activeRaidEnemies = this.savedOwnWorld.raidEnemies;
-    player.x = this.savedOwnWorld.px;
-    player.y = this.savedOwnWorld.py;
+    const own = this.savedOwnWorld;
+    this.activeHostSeed = null;
+    if (own.worldSeed) state.worldSeed = own.worldSeed;
+    if (own.mineFloors) {
+      Object.entries(own.mineFloors).forEach(([k, v]) => { scenes[k] = v; });
+    }
+    scenes.world.buildings = own.buildings;
+    scenes.world.resources = own.resources;
+    state.crops = own.crops;
+    state.activeRaidEnemies = own.raidEnemies;
+    state.scene = 'world';
+    player.x = own.px;
+    player.y = own.py;
     this.savedOwnWorld = null;
+    if (typeof syncSceneBodyClasses === 'function') syncSceneBodyClasses();
     if (typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
     if (typeof snapCameraToScene === 'function') snapCameraToScene();
     if (typeof updateHUD === 'function') updateHUD();
@@ -213,6 +294,7 @@ const SocialCoop = {
     OnlineClient.socket.emit('coop:create', {
       x: player.x,
       y: player.y,
+      worldSeed: state.worldSeed || 133742,
       mapSnapshot: this.buildHostMapSnapshot()
     }, res => {
       if (!res?.ok) {
@@ -255,10 +337,16 @@ const SocialCoop = {
       }
       if (!this.savedOwnWorld) {
         this.savedOwnWorld = {
+          worldSeed: state.worldSeed || 133742,
           buildings: (scenes.world.buildings || []).map(b => ({ ...b })),
           resources: (scenes.world.resources || []).map(r => ({ ...r })),
           crops: (state.crops || []).map(c => ({ ...c })),
           raidEnemies: (state.activeRaidEnemies || []).map(e => ({ ...e })),
+          mineFloors: {
+            mine1: scenes.mine1,
+            mine2: scenes.mine2,
+            mine3: scenes.mine3
+          },
           px: player.x,
           py: player.y
         };
@@ -271,7 +359,8 @@ const SocialCoop = {
       this.members = res.members || [];
       if (this.isGuest && res.mapSnapshot) {
         state.scene = 'world';
-        this.applyGuestMapSnapshot(res.mapSnapshot);
+        this.applyGuestMapSnapshot(res.mapSnapshot, res.worldSeed || null);
+        this.applyCoopWorldDeltas(res.removedResources, res.extraResources, res.chestUpdates);
         const sp = getSafeBaseSpawnPoint(2);
         player.x = sp.x;
         player.y = sp.y;

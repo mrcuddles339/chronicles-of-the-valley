@@ -2659,8 +2659,12 @@ io.on('connection', socket => {
       code,
       hostUserId: auth.userId,
       hostName: fresh?.name || auth.name,
+      worldSeed: Number(payload?.worldSeed || 133742),
       members: new Map(),
       mapSnapshot: payload?.mapSnapshot || {},
+      removedResources: new Set(),
+      extraResources: [],
+      chestUpdates: {},
       buildHelped: new Set(),
       createdAt: Date.now()
     };
@@ -2716,7 +2720,18 @@ io.on('connection', socket => {
     socket.join(`coop:${code}`);
     const members = serializeCoopMembers(room);
     if (typeof ack === 'function') {
-      ack({ ok: true, code, hostUserId: room.hostUserId, hostName: room.hostName, members, mapSnapshot: room.mapSnapshot });
+      ack({
+        ok: true,
+        code,
+        hostUserId: room.hostUserId,
+        hostName: room.hostName,
+        worldSeed: room.worldSeed,
+        members,
+        mapSnapshot: room.mapSnapshot,
+        removedResources: Array.from(room.removedResources || []),
+        extraResources: room.extraResources || [],
+        chestUpdates: room.chestUpdates || {}
+      });
     }
     io.to(`coop:${code}`).emit('coop:members', { code, hostUserId: room.hostUserId, hostName: room.hostName, members });
   });
@@ -2731,7 +2746,27 @@ io.on('connection', socket => {
     const room = code ? coopRooms.get(code) : null;
     if (!room || room.hostUserId !== auth.userId || !payload?.mapSnapshot) return;
     room.mapSnapshot = payload.mapSnapshot;
-    socket.to(`coop:${code}`).emit('coop:mapUpdated', { mapSnapshot: room.mapSnapshot });
+    socket.to(`coop:${code}`).emit('coop:mapUpdated', { mapSnapshot: room.mapSnapshot, worldSeed: room.worldSeed });
+  });
+
+  // Мгновенная синхронизация любых изменений мира/Шахты между всеми игроками в комнате!
+  socket.on('coop:worldEvent', payload => {
+    const code = userToCoopCode.get(auth.userId);
+    const room = code ? coopRooms.get(code) : null;
+    if (!room || !payload || !payload.kind) return;
+    const scene = String(payload.scene || 'world').slice(0, 16);
+    const ev = { ...payload, scene, actorId: auth.userId };
+
+    if (payload.kind === 'res_destroy' && payload.uid) {
+      room.removedResources.add(`${scene}:${payload.uid}`);
+      room.extraResources = (room.extraResources || []).filter(r => !(r.scene === scene && r.uid === payload.uid));
+    } else if (payload.kind === 'cave_in' && payload.node) {
+      room.extraResources = (room.extraResources || []).slice(-60);
+      room.extraResources.push({ scene, ...payload.node });
+    } else if (payload.kind === 'chest_update' && payload.chestUid) {
+      room.chestUpdates[String(payload.chestUid)] = payload.contents || {};
+    }
+    socket.to(`coop:${code}`).emit('coop:worldEvent', ev);
   });
 
   socket.on('coop:state', payload => {

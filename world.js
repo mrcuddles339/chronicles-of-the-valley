@@ -12,6 +12,18 @@ const scenes = {
 
 function curSceneData() { return scenes[state.scene] || scenes.world; }
 
+// Детерминированный PRNG (Mulberry32) для 100% синхронизации карты и Шахты в Кооперативе!
+function makeSeededRng(seed) {
+  let a = (Number(seed) || 133742) >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 const GUARD_NAMES = [
   'Бран', 'Олег', 'Ратибор', 'Торин', 'Мирон', 'Глеб', 'Ярослав', 'Дамир',
   'Вальтер', 'Роман', 'Святослав', 'Корвин', 'Артур', 'Богдан', 'Эрик', 'Драго'
@@ -265,7 +277,11 @@ function createInitialBaseSlots() {
   ];
 }
 
-function generateWorldScene() {
+function generateWorldScene(explicitSeed = null) {
+  if (explicitSeed !== null) state.worldSeed = Number(explicitSeed) || 133742;
+  else if (!state.worldSeed) state.worldSeed = Math.floor((Date.now() % 899999) + 100000);
+  const rng = makeSeededRng(state.worldSeed);
+
   const w = scenes.world;
   w.ground = []; w.buildings = []; w.resources = []; w.npcs = [];
   w.ravines = {}; w.rails = {};
@@ -406,29 +422,29 @@ function generateWorldScene() {
 
   // 9) Кувшинки (только там, где нет моста)
   for (let i = 0; i < 95; i++) {
-    const tx = 20 + Math.floor(Math.random() * (w.w - 40));
-    const ty = 12 + Math.floor(Math.random() * (w.h - 28));
+    const tx = 20 + Math.floor(rng() * (w.w - 40));
+    const ty = 12 + Math.floor(rng() * (w.h - 28));
     if (w.ground[ty][tx] === 2 && !hasBridgeAtTile(w, tx, ty)) {
       state.lilyPads.push({ tx, ty, x: (tx + 0.5) * TILE_W, y: (ty + 0.5) * TILE_H });
     }
   }
 
-  // 10) Деревья, кусты, руды
+  // 10) Деревья, кусты, руды (строго по единому worldSeed для синхронизации коопа!)
   const isAreaOccupied = (tx, ty) => {
     if (tx >= 184 && tx <= 236 && ty >= 128 && ty <= 172) return true;
     return w.buildings.some(b => tx >= b.tx - 2 && tx <= b.tx + b.w + 1 && ty >= b.ty - 2 && ty <= b.ty + b.h + 1);
   };
 
   for (let i = 0; i < 1550; i++) {
-    const tx = 18 + Math.floor(Math.random() * (w.w - 36));
-    const ty = 10 + Math.floor(Math.random() * (w.h - 24));
+    const tx = 18 + Math.floor(rng() * (w.w - 36));
+    const ty = 10 + Math.floor(rng() * (w.h - 24));
     const g = w.ground[ty][tx];
     if (g === 2 || g === 12 || g === 14 || g === 1) continue;
     if (isAreaOccupied(tx, ty)) continue;
     if (w.resources.some(r => Math.abs(r.tx - tx) < 2 && Math.abs(r.ty - ty) < 2)) continue;
 
     let type = 'oak', tool = 'axe', hp = 5, isYoung = false;
-    const roll = Math.random();
+    const roll = rng();
     // На поверхности карты — ТОЛЬКО деревья, кусты и обычные камни; все руды строго в Шахте!
     if (g === 4) {
       if (roll < 0.72) { type = 'snow_pine'; isYoung = roll < 0.16; }
@@ -545,10 +561,13 @@ function generateMineScene(levelNum) {
   return scenes[floorKey];
 }
 
-function generateMineFloor(floorKey, levelNum) {
+function generateMineFloor(floorKey, levelNum, explicitSeed = null) {
   if (!scenes[floorKey]) {
     scenes[floorKey] = { w: 76, h: 56, ground: [], buildings: [], resources: [], npcs: [] };
   }
+  const baseSeed = explicitSeed !== null ? Number(explicitSeed) : (Number(state.worldSeed) || 133742);
+  const rng = makeSeededRng(baseSeed + levelNum * 7919);
+
   const m = scenes[floorKey];
   m.ground = []; m.buildings = []; m.resources = []; m.npcs = [];
   if (!state.mineMonsters) state.mineMonsters = {};
@@ -574,6 +593,23 @@ function generateMineFloor(floorKey, levelNum) {
       }
     }
     m.ground.push(row);
+  }
+
+  // Подземные разломы (трещины/провалы, tile = 15): опасны, нужно обходить или ПЕРЕПРЫГИВАТЬ!
+  const chasmCount = Math.min(8, 2 + levelNum);
+  for (let c = 0; c < chasmCount; c++) {
+    const horiz = rng() < 0.55;
+    const len = 3 + Math.floor(rng() * 4);
+    const sx = 6 + Math.floor(rng() * (m.w - 14));
+    const sy = 6 + Math.floor(rng() * (m.h - 16));
+    for (let k = 0; k < len; k++) {
+      const tx = horiz ? sx + k : sx;
+      const ty = horiz ? sy : sy + k;
+      if (tx <= 3 || ty <= 3 || tx >= m.w - 4 || ty >= m.h - 8) continue;
+      if (m.ground[ty][tx] === 13) continue; // не рвём главные рельсы и лифт
+      if (Math.abs(tx - cx) <= 2 && ty >= m.h - 10) continue;
+      m.ground[ty][tx] = 15;
+    }
   }
 
   m.buildings.push({ uid: `elev_${floorKey}`, type: 'elevator_pad', tx: cx - 1, ty: m.h - 6, w: 2, h: 2, label: 'Шахтный Лифт' });
@@ -626,13 +662,13 @@ function generateMineFloor(floorKey, levelNum) {
     m.buildings.some(b => tx >= b.tx - 1 && tx <= b.tx + b.w && ty >= b.ty - 1 && ty <= b.ty + b.h);
 
   for (let i = 0; i < 185; i++) {
-    const tx = 3 + Math.floor(Math.random() * (m.w - 6));
-    const ty = 3 + Math.floor(Math.random() * (m.h - 9));
-    if (m.ground[ty][tx] === 13) continue;
+    const tx = 3 + Math.floor(rng() * (m.w - 6));
+    const ty = 3 + Math.floor(rng() * (m.h - 9));
+    if (m.ground[ty][tx] === 13 || m.ground[ty][tx] === 15) continue;
     if (Math.abs(tx - cx) <= 2 || Math.abs(ty - branchTopY) <= 1 || Math.abs(ty - branchBotY) <= 1) continue;
     if (isNearMineBuilding(tx, ty)) continue;
     if (m.resources.some(r => Math.abs(r.tx - tx) < 2 && Math.abs(r.ty - ty) < 2)) continue;
-    const type = pool[Math.floor(Math.random() * pool.length)];
+    const type = pool[Math.floor(rng() * pool.length)];
     const hp = Math.min(18, 4 + Math.floor(levelNum * 1.4));
     m.resources.push({ uid: `mres_${floorKey}_${i}`, type, tool: 'pickaxe', tx, ty, hp, maxHp: hp });
   }
@@ -705,14 +741,26 @@ function isPointBlocked(wx, wy, radius = 12, isJumping = false, isBoat = false) 
   if (state.scene === 'interior') return false;
   if (isMineScene() && g === 11) return true;
   if ((g === 2 || g === 12 || g === 14) && !hasBridgeAtTile(cur, tx, ty)) return true;
+  // Подземный разлом (tile = 15): нельзя пройти пешком, но МОЖНО перепрыгнуть!
+  if (g === 15 && !isJumping) return true;
+
+  for (const b of cur.buildings) {
+    if (b.type === 'wooden_bridge' || b.type === 'rails_track' || b.type === 'elevator_pad' || b.type === 'trap_spikes' || b.type === 'trap_minefield') continue;
+    const isFenceType = b.type === 'fence' || b.type === 'stone_wall' || b.type === 'green_fence';
+    if (isFenceType) {
+      // Заборы непроходимы по всей текстуре пешком и для врагов, но игрок может их перепрыгнуть (isJumping)!
+      if (isJumping) continue;
+      const fx1 = b.tx * TILE_W, fy1 = b.ty * TILE_H;
+      const fx2 = (b.tx + b.w) * TILE_W, fy2 = (b.ty + b.h) * TILE_H;
+      if (wx + radius > fx1 && wx - radius < fx2 && wy + radius > fy1 && wy - radius < fy2) return true;
+      continue;
+    }
+    const bx1 = b.tx * TILE_W + 4, by1 = b.ty * TILE_H + 8;
+    const bx2 = (b.tx + b.w) * TILE_W - 4, by2 = (b.ty + b.h) * TILE_H - 4;
+    if (wx + radius > bx1 && wx - radius < bx2 && wy + radius > by1 && wy - radius < by2) return true;
+  }
 
   if (!isJumping) {
-    for (const b of cur.buildings) {
-      if (b.type === 'wooden_bridge' || b.type === 'rails_track' || b.type === 'elevator_pad' || b.type === 'trap_spikes' || b.type === 'trap_minefield') continue;
-      const bx1 = b.tx * TILE_W + 4, by1 = b.ty * TILE_H + 8;
-      const bx2 = (b.tx + b.w) * TILE_W - 4, by2 = (b.ty + b.h) * TILE_H - 4;
-      if (wx + radius > bx1 && wx - radius < bx2 && wy + radius > by1 && wy - radius < by2) return true;
-    }
     for (const r of cur.resources) {
       if (Math.hypot(wx - (r.tx + 0.5) * TILE_W, wy - (r.ty + 0.72) * TILE_H) < radius + 12) return true;
     }
@@ -759,6 +807,7 @@ function isTileWalkableForUnit(cur, tx, ty) {
   if (tx < 2 || ty < 2 || tx >= cur.w - 2 || ty >= cur.h - 2) return false;
   const g = cur.ground[ty] && cur.ground[ty][tx];
   if ((g === 2 || g === 12 || g === 14) && !hasBridgeAtTile(cur, tx, ty)) return false;
+  if (g === 15) return false;
   if (isMineScene() && g === 11) return false;
   for (const b of cur.buildings) {
     if (b.type === 'wooden_bridge' || b.type === 'rails_track' || b.type === 'elevator_pad' || b.type === 'trap_spikes' || b.type === 'trap_minefield') continue;

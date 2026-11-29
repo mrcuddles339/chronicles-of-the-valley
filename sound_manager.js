@@ -1,10 +1,10 @@
 // =========================================================================
-// SOUND_MANAGER.JS — ЦЕНТРАЛИЗОВАННЫЙ МЕНЕДЖЕР ЗВУКА И МУЗЫКИ (sounds/)
-// Автопривязка .mp3/.ogg/.wav из /api/media-manifest + раздельные ползунки Музыки и SFX
-// Разблокировка аудио по первому тапу + автопауза при сворачивании Mini App (visibilitychange)
+// SOUND_MANAGER.JS — ЦЕНТРАЛИЗОВАННЫЙ МЕНЕДЖЕР МУЗЫКИ И SFX (sounds/)
+// Плейлисты локаций + shuffle без повторов + плавный crossfade + быстрый fade боя
+// + все 19 новых SFX из папки sounds/ + автопауза при сворачивании Mini App
 // =========================================================================
 
-const SOUND_PREFS_KEY = 'valley_chronicles_sound_prefs_v2';
+const SOUND_PREFS_KEY = 'valley_chronicles_sound_prefs_v3';
 
 const SoundManager = {
   musicVolume: 0.45,
@@ -12,11 +12,55 @@ const SoundManager = {
   musicEnabled: true,
   sfxEnabled: true,
   manifestLoaded: false,
-  bgmFiles: { base: null, mine: null, battle: null },
-  sfxFiles: {},
+
+  // Плейлисты фоновой музыки по локациям (подключают все новые треки из sounds/)
+  bgmPlaylists: {
+    base: [
+      'sounds/bgm_main_one.mp3',
+      'sounds/bgm_main_two.mp3',
+      'sounds/bgm_main_three.mp3',
+      'sounds/bgm_main_four.mp3'
+    ],
+    mine_shallow: [
+      'sounds/bgm_mine_1_and_2_lvl.mp3'
+    ],
+    mine_deep: [
+      'sounds/bgm_mine_3_lvl.mp3'
+    ],
+    battle: [
+      'sounds/bgm_battle_one.mp3',
+      'sounds/bgm_battle_two.mp3'
+    ]
+  },
+
+  // Все 19 SFX из sounds/ (поддерживаются массивы вариантов для разнообразия)
+  sfxPools: {
+    step_grass: ['sounds/sfx_walking_grass.mp3'],
+    step_mine: ['sounds/sfx_walking_mine.mp3'],
+    step_sand: ['sounds/sfx_walking_sand.mp3'],
+    step_snow: ['sounds/sfx_walking_snow.mp3'],
+    boat: ['sounds/sfx_swim_boat.mp3'],
+    hit_tree: ['sounds/sfx_hit_tree.mp3'],
+    hit_bush: ['sounds/sfx_hit_bush.mp3'],
+    hit_stone: ['sounds/sfx_hit_stone_one.mp3', 'sounds/sfx_hit_stone_two.mp3'],
+    hit_ore: ['sounds/sfx_hit_ore.mp3'],
+    hit_mob: ['sounds/sfx_hit_mobe_one.mp3', 'sounds/sfx_hit_mobe_two.mp3'],
+    sword: ['sounds/sfx_sword_fight.mp3'],
+    bow: ['sounds/sfx_bow_shot.mp3'],
+    armored_shot: ['sounds/sfx_armored_car_shot.mp3'],
+    eat: ['sounds/sfx_eating.mp3'],
+    furnace: ['sounds/sfx_furnace.mp3'],
+    harvest: ['sounds/sfx_harvesting.mp3'],
+    sow: ['sounds/sfx_sowing_seeds.mp3']
+  },
+
   activeBgmKey: null,
+  activeBgmUrl: null,
   activeBgmAudio: null,
-  bgmCache: {},
+  lastTrackByPlaylist: {},
+  fadeTimers: new Set(),
+  lastFootstepAt: 0,
+  lastSfxAt: {},
   wasPlayingBeforeHide: false,
   unlocked: false,
 
@@ -63,64 +107,95 @@ const SoundManager = {
     } catch {}
   },
 
+  addUnique(arr, url) {
+    if (Array.isArray(arr) && !arr.includes(url)) arr.push(url);
+  },
+
   bindSoundFiles(fileList) {
     if (!Array.isArray(fileList)) return;
     fileList.forEach(fname => {
       const low = fname.toLowerCase();
       const url = `sounds/${fname}`;
-      if (low.includes('bgm_mine') || low.includes('mine_music') || low.includes('ambient_mine')) {
-        this.bgmFiles.mine = url;
-      } else if (low.includes('bgm_battle') || low.includes('battle_music') || low.includes('boss_music') || low.includes('raid_music')) {
-        this.bgmFiles.battle = url;
-      } else if (low.includes('bgm_base') || low.includes('bgm_valley') || low.includes('ambient') || low.includes('music')) {
-        if (!this.bgmFiles.base) this.bgmFiles.base = url;
-      } else if (low.includes('step') || low.includes('footstep') || low.includes('walk')) {
-        this.sfxFiles.step = url;
-      } else if (low.includes('pickaxe') || low.includes('mine') || low.includes('stone') || low.includes('drill')) {
-        this.sfxFiles.pickaxe = url;
-      } else if (low.includes('axe') || low.includes('wood') || low.includes('chop')) {
-        this.sfxFiles.axe = url;
-      } else if (low.includes('build') || low.includes('hammer') || low.includes('construct')) {
-        this.sfxFiles.build = url;
-      } else if (low.includes('furnace') || low.includes('fire') || low.includes('coal')) {
-        this.sfxFiles.furnace = url;
-      } else if (low.includes('attack') || low.includes('sword') || low.includes('hit') || low.includes('shoot') || low.includes('bow')) {
-        this.sfxFiles.attack = url;
-      } else if (low.includes('reward') || low.includes('chest') || low.includes('coin') || low.includes('level')) {
-        this.sfxFiles.reward = url;
-      } else if (low.includes('click') || low.includes('button') || low.includes('ui')) {
-        this.sfxFiles.click = url;
+      if (low.startsWith('bgm_battle') || low.includes('battle_music') || low.includes('boss_music') || low.includes('raid_music')) {
+        this.addUnique(this.bgmPlaylists.battle, url);
+      } else if (low.includes('bgm_mine_3') || low.includes('mine_deep')) {
+        this.addUnique(this.bgmPlaylists.mine_deep, url);
+      } else if (low.includes('bgm_mine')) {
+        this.addUnique(this.bgmPlaylists.mine_shallow, url);
+      } else if (low.startsWith('bgm_main') || low.startsWith('bgm_base') || low.startsWith('bgm_valley') || low.includes('ambient')) {
+        this.addUnique(this.bgmPlaylists.base, url);
+      } else if (low.includes('walking_grass')) {
+        this.addUnique(this.sfxPools.step_grass, url);
+      } else if (low.includes('walking_mine')) {
+        this.addUnique(this.sfxPools.step_mine, url);
+      } else if (low.includes('walking_sand')) {
+        this.addUnique(this.sfxPools.step_sand, url);
+      } else if (low.includes('walking_snow')) {
+        this.addUnique(this.sfxPools.step_snow, url);
+      } else if (low.includes('swim_boat')) {
+        this.addUnique(this.sfxPools.boat, url);
+      } else if (low.includes('hit_tree')) {
+        this.addUnique(this.sfxPools.hit_tree, url);
+      } else if (low.includes('hit_bush')) {
+        this.addUnique(this.sfxPools.hit_bush, url);
+      } else if (low.includes('hit_stone')) {
+        this.addUnique(this.sfxPools.hit_stone, url);
+      } else if (low.includes('hit_ore')) {
+        this.addUnique(this.sfxPools.hit_ore, url);
+      } else if (low.includes('hit_mobe') || low.includes('hit_mob')) {
+        this.addUnique(this.sfxPools.hit_mob, url);
+      } else if (low.includes('sword')) {
+        this.addUnique(this.sfxPools.sword, url);
+      } else if (low.includes('bow')) {
+        this.addUnique(this.sfxPools.bow, url);
+      } else if (low.includes('armored_car')) {
+        this.addUnique(this.sfxPools.armored_shot, url);
+      } else if (low.includes('eating')) {
+        this.addUnique(this.sfxPools.eat, url);
+      } else if (low.includes('furnace')) {
+        this.addUnique(this.sfxPools.furnace, url);
+      } else if (low.includes('harvest')) {
+        this.addUnique(this.sfxPools.harvest, url);
+      } else if (low.includes('sowing')) {
+        this.addUnique(this.sfxPools.sow, url);
       }
     });
     if (this.unlocked) this.syncSceneBgm();
   },
 
+  getTargetMusicVol() {
+    return this.musicEnabled ? Math.max(0, Math.min(1, this.musicVolume * 0.62)) : 0;
+  },
+
   syncToSoundEngine() {
-    if (typeof SoundEngine === 'undefined') return;
-    const anyOn = this.musicEnabled || this.sfxEnabled;
-    SoundEngine.enabled = anyOn;
-    if (SoundEngine.ctx) {
-      const now = SoundEngine.ctx.currentTime;
-      if (SoundEngine.ambientGain) {
-        const musGain = this.musicEnabled ? (0.14 * this.musicVolume) : 0;
-        SoundEngine.ambientGain.gain.setTargetAtTime(musGain, now, 0.04);
-      }
-      if (SoundEngine.sfxGain) {
-        const sfxG = this.sfxEnabled ? (0.32 * this.sfxVolume) : 0;
-        SoundEngine.sfxGain.gain.setTargetAtTime(sfxG, now, 0.03);
-      }
-      if (SoundEngine.alertGain) {
-        const alG = this.sfxEnabled ? (0.22 * this.sfxVolume) : 0;
-        SoundEngine.alertGain.gain.setTargetAtTime(alG, now, 0.03);
+    if (typeof SoundEngine !== 'undefined') {
+      const anyOn = this.musicEnabled || this.sfxEnabled;
+      SoundEngine.enabled = anyOn;
+      if (SoundEngine.ctx) {
+        const now = SoundEngine.ctx.currentTime;
+        if (SoundEngine.ambientGain) {
+          // Если играет MP3-музыка, синтетический эмбиент держим на 0, чтобы не смешивать
+          const hasMp3Bgm = Boolean(this.activeBgmAudio && !this.activeBgmAudio.paused);
+          const musGain = (this.musicEnabled && !hasMp3Bgm) ? (0.10 * this.musicVolume) : 0;
+          SoundEngine.ambientGain.gain.setTargetAtTime(musGain, now, 0.05);
+        }
+        if (SoundEngine.sfxGain) {
+          const sfxG = this.sfxEnabled ? (0.30 * this.sfxVolume) : 0;
+          SoundEngine.sfxGain.gain.setTargetAtTime(sfxG, now, 0.03);
+        }
+        if (SoundEngine.alertGain) {
+          const alG = this.sfxEnabled ? (0.20 * this.sfxVolume) : 0;
+          SoundEngine.alertGain.gain.setTargetAtTime(alG, now, 0.03);
+        }
       }
     }
     if (this.activeBgmAudio) {
-      this.activeBgmAudio.volume = Math.max(0, Math.min(1, this.musicVolume * 0.65));
       this.activeBgmAudio.muted = !this.musicEnabled;
       if (!this.musicEnabled && !this.activeBgmAudio.paused) {
         try { this.activeBgmAudio.pause(); } catch {}
-      } else if (this.musicEnabled && this.unlocked && !document.hidden && this.activeBgmAudio.paused) {
-        this.activeBgmAudio.play().catch(() => {});
+      } else if (this.musicEnabled && this.unlocked && !document.hidden) {
+        this.activeBgmAudio.volume = this.getTargetMusicVol();
+        if (this.activeBgmAudio.paused) this.activeBgmAudio.play().catch(() => {});
       }
     }
     this.updateVolumeControlsUI();
@@ -153,56 +228,145 @@ const SoundManager = {
     this.savePrefs();
     if (typeof SoundEngine !== 'undefined') SoundEngine.init();
     this.syncToSoundEngine();
-    if (this.sfxEnabled) this.playSfx('click');
   },
 
-  playBgm(kind = 'base') {
-    const targetUrl = this.bgmFiles[kind] || this.bgmFiles.base;
-    if (!targetUrl) return;
-    if (this.activeBgmKey === kind && this.activeBgmAudio) {
+  // Случайный трек из плейлиста без повтора одного и того же трека подряд!
+  pickNextTrack(playlistKey) {
+    const list = this.bgmPlaylists[playlistKey] || this.bgmPlaylists.base || [];
+    if (list.length === 0) return null;
+    if (list.length === 1) return list[0];
+    const last = this.lastTrackByPlaylist[playlistKey];
+    const candidates = list.filter(u => u !== last);
+    const pick = candidates[Math.floor(Math.random() * candidates.length)] || list[0];
+    this.lastTrackByPlaylist[playlistKey] = pick;
+    return pick;
+  },
+
+  fadeAudio(audio, fromVol, toVol, durationMs, onDone) {
+    if (!audio) { if (onDone) onDone(); return; }
+    const steps = Math.max(4, Math.round(durationMs / 35));
+    let step = 0;
+    const iv = setInterval(() => {
+      step++;
+      const tNorm = Math.min(1, step / steps);
+      try {
+        audio.volume = Math.max(0, Math.min(1, fromVol + (toVol - fromVol) * tNorm));
+      } catch {}
+      if (tNorm >= 1) {
+        clearInterval(iv);
+        this.fadeTimers.delete(iv);
+        if (onDone) onDone();
+      }
+    }, 35);
+    this.fadeTimers.add(iv);
+  },
+
+  playBgm(kind = 'base', forceNextTrack = false) {
+    const playlist = this.bgmPlaylists[kind] || this.bgmPlaylists.base;
+    if (!playlist || playlist.length === 0) return;
+
+    if (!forceNextTrack && this.activeBgmKey === kind && this.activeBgmAudio) {
       if (this.musicEnabled && this.unlocked && !document.hidden && this.activeBgmAudio.paused) {
+        this.activeBgmAudio.volume = this.getTargetMusicVol();
         this.activeBgmAudio.play().catch(() => {});
       }
       return;
     }
-    if (this.activeBgmAudio) {
-      try { this.activeBgmAudio.pause(); } catch {}
+
+    const nextUrl = this.pickNextTrack(kind);
+    if (!nextUrl) return;
+
+    const prevAudio = this.activeBgmAudio;
+    const wasBattle = this.activeBgmKey === 'battle' && kind !== 'battle';
+    // Мгновенное затухание боевой музыки при окончании боя (250мс), иначе плавный crossfade (750мс)
+    const fadeOutMs = wasBattle ? 240 : 750;
+    const fadeInMs = wasBattle ? 480 : 750;
+
+    if (prevAudio) {
+      const startVol = prevAudio.volume || 0;
+      prevAudio.onended = null;
+      this.fadeAudio(prevAudio, startVol, 0, fadeOutMs, () => {
+        try { prevAudio.pause(); prevAudio.currentTime = 0; } catch {}
+      });
     }
-    if (!this.bgmCache[targetUrl]) {
-      const a = new Audio(targetUrl);
-      a.loop = true;
-      a.preload = 'auto';
-      this.bgmCache[targetUrl] = a;
-    }
+
+    const audio = new Audio(nextUrl);
+    audio.preload = 'auto';
+    audio.loop = playlist.length <= 1;
+    audio.muted = !this.musicEnabled;
+    audio.volume = 0;
+
+    // Когда трек заканчивается — плавно запускаем следующий случайный трек из этого же плейлиста!
+    audio.onended = () => {
+      if (this.activeBgmAudio === audio && this.activeBgmKey === kind) {
+        this.playBgm(kind, true);
+      }
+    };
+
     this.activeBgmKey = kind;
-    this.activeBgmAudio = this.bgmCache[targetUrl];
-    this.activeBgmAudio.volume = Math.max(0, Math.min(1, this.musicVolume * 0.65));
-    this.activeBgmAudio.muted = !this.musicEnabled;
+    this.activeBgmUrl = nextUrl;
+    this.activeBgmAudio = audio;
+
     if (this.musicEnabled && this.unlocked && !document.hidden) {
-      this.activeBgmAudio.play().catch(() => {});
+      audio.play().then(() => {
+        this.fadeAudio(audio, 0, this.getTargetMusicVol(), fadeInMs);
+        this.syncToSoundEngine();
+      }).catch(() => {});
     }
   },
 
   syncSceneBgm() {
     if (typeof state === 'undefined') return;
-    const isBattle = Boolean((state.activeRaidEnemies && state.activeRaidEnemies.length > 0) || state.activePanel === 'boss' || state.activePanel === 'citadel');
-    if (isBattle) this.playBgm('battle');
-    else if (typeof isMineScene === 'function' && isMineScene()) this.playBgm('mine');
-    else this.playBgm('base');
+    const hasHostileCombat = Boolean(
+      (state.activeRaidEnemies && state.activeRaidEnemies.length > 0) ||
+      state.activePanel === 'boss' ||
+      state.activePanel === 'citadel'
+    );
+    if (hasHostileCombat) {
+      this.playBgm('battle');
+    } else if (typeof isMineScene === 'function' && isMineScene()) {
+      const fl = typeof EndgameSystem !== 'undefined' ? EndgameSystem.getCurrentMineFloorNum() : 1;
+      this.playBgm(fl >= 3 ? 'mine_deep' : 'mine_shallow');
+    } else {
+      this.playBgm('base');
+    }
   },
 
-  playSfx(kind) {
+  playSfx(kind, cooldownMs = 60, volMult = 0.78) {
     if (!this.sfxEnabled || this.sfxVolume <= 0.005) return false;
-    const url = this.sfxFiles[kind];
-    if (url) {
+    const now = performance.now();
+    if (cooldownMs > 0 && now - (this.lastSfxAt[kind] || 0) < cooldownMs) return true;
+    const pool = this.sfxPools[kind];
+    if (Array.isArray(pool) && pool.length > 0) {
+      const url = pool[Math.floor(Math.random() * pool.length)];
+      this.lastSfxAt[kind] = now;
       try {
         const a = new Audio(url);
-        a.volume = Math.max(0, Math.min(1, this.sfxVolume * 0.8));
+        a.volume = Math.max(0, Math.min(1, this.sfxVolume * volMult));
         a.play().catch(() => {});
         return true;
       } catch {}
     }
     return false;
+  },
+
+  playFootstep(groundType, isBoat = false) {
+    if (!this.sfxEnabled || !this.unlocked || this.sfxVolume <= 0.005) return;
+    const now = performance.now();
+    const interval = isBoat ? 680 : 390;
+    if (now - this.lastFootstepAt < interval) return;
+    this.lastFootstepAt = now;
+    if (isBoat) {
+      this.playSfx('boat', 500, 0.42);
+    } else if (typeof isMineScene === 'function' && isMineScene()) {
+      this.playSfx('step_mine', 320, 0.34);
+    } else if (groundType === 4 || groundType === 7) {
+      this.playSfx('step_snow', 320, 0.34);
+    } else if (groundType === 5) {
+      this.playSfx('step_sand', 320, 0.34);
+    } else {
+      this.playSfx('step_grass', 320, 0.30);
+    }
   },
 
   updateVolumeControlsUI() {
@@ -237,7 +401,6 @@ const SoundManager = {
       window.addEventListener(ev, unlock, { passive: true, capture: true });
     });
 
-    // Автопауза при сворачивании Telegram Mini App / переключении вкладки
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.wasPlayingBeforeHide = Boolean(this.activeBgmAudio && !this.activeBgmAudio.paused);
@@ -252,30 +415,27 @@ const SoundManager = {
           SoundEngine.ctx.resume().catch(() => {});
         }
         if (this.wasPlayingBeforeHide && this.musicEnabled && this.activeBgmAudio) {
+          this.activeBgmAudio.volume = this.getTargetMusicVol();
           this.activeBgmAudio.play().catch(() => {});
         }
       }
     });
 
-    // Патчим методы SoundEngine, чтобы внешние файлы из sounds/ имели приоритет над Web Audio синтезатором
+    // Привязываем все реальные SFX из sounds/ к вызовам SoundEngine
     if (typeof SoundEngine !== 'undefined') {
-      const bindProxy = (fnName, sfxKey) => {
+      const bindProxy = (fnName, sfxKey, cd = 60) => {
         const orig = SoundEngine[fnName];
         if (typeof orig !== 'function') return;
         SoundEngine[fnName] = function (...args) {
           if (!SoundManager.sfxEnabled) return;
-          if (SoundManager.playSfx(sfxKey)) return;
+          if (SoundManager.playSfx(sfxKey, cd)) return;
           return orig.apply(this, args);
         };
       };
-      bindProxy('playClick', 'click');
-      bindProxy('playMenuOpen', 'click');
-      bindProxy('playBuild', 'build');
-      bindProxy('playCraft', 'reward');
-      bindProxy('playHitWood', 'axe');
-      bindProxy('playHitStone', 'pickaxe');
-      bindProxy('playHitAnimal', 'attack');
-      bindProxy('playBowShot', 'attack');
+      bindProxy('playHitWood', 'hit_tree', 70);
+      bindProxy('playHitStone', 'hit_stone', 70);
+      bindProxy('playHitAnimal', 'hit_mob', 80);
+      bindProxy('playBowShot', 'bow', 80);
     }
   }
 };

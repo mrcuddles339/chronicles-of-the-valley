@@ -22,9 +22,11 @@
 }
 
 html, body {
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100dvh;
   overflow: hidden;
+  margin: 0;
+  padding: 0;
   background: #14110e;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: #f5f5f4;
@@ -574,14 +576,16 @@ body.in-interior .minimap-box {
 }
 .act-lbl { font-size: 9.5px; font-weight: 900; margin-top: 2px; }
 
-/* МОДАЛЬНЫЕ ОКНА И ПАНЕЛИ */
+/* МОДАЛЬНЫЕ ОКНА И ПАНЕЛИ (АДАПТИВНЫЕ, НИКОГДА НЕ ОБРЕЗАЮТСЯ ЗА КРАЯМИ) */
 .overlay-panel {
   position: fixed;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(700px, calc(var(--vp-w) - var(--safe-left) - var(--safe-right) - 16px));
-  max-height: calc(var(--vp-h) - var(--safe-top) - var(--safe-bottom) - 24px);
+  width: min(720px, 92vw);
+  max-width: 92vw;
+  max-height: 85dvh;
+  margin: auto;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -2398,9 +2402,295 @@ body.in-mine .minimap-box {
   .act-btn.primary { width: 58px; height: 58px; }
 }
 @media (max-width: 520px) and (orientation: portrait) {
-  .hud-bottom { height: 132px; }
+  .hud-bottom { height: 152px; }
   .hud-hotbar-anchor {
-    bottom: 84px;
-    max-width: calc(100vw - 16px);
+    bottom: 98px;
+    max-width: calc(100% - 8px);
+  }
+}
+
+/* =========================================================================
+   ЕДИНЫЙ АДАПТИВНЫЙ ANCHOR HUD (--ui-scale + SAFE-AREA + РЮКЗАК + КРУПНЫЕ КОНТРОЛЫ)
+   ========================================================================= */
+:root {
+  --ui-scale: 1;
+}
+
+.hud-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  padding:
+    max(8px, env(safe-area-inset-top, 0px), var(--tg-safe-top, 0px))
+    max(12px, env(safe-area-inset-right, 0px), var(--tg-safe-right, 0px))
+    max(10px, env(safe-area-inset-bottom, 0px), var(--tg-safe-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px), var(--tg-safe-left, 0px));
+}
+
+.hud-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 1. ВЕРХНИЙ ЛЕВЫЙ УГОЛ: Профиль, Склад, Рюкзак, Квест и Основные кнопки */
+.hud-anchor-tl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: calc(100% - 166px);
+  transform: scale(var(--ui-scale));
+  transform-origin: top left;
+  pointer-events: none;
+}
+.hud-anchor-tl .top-btn-row {
+  justify-content: flex-start;
+}
+
+/* Индикатор личных ресурсов игрока в Рюкзаке (визуально отделён от Склада!) */
+.backpack-res-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  background: rgba(14, 34, 48, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.50);
+  border-radius: 9px;
+  padding: 3px 7px;
+  pointer-events: auto;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.bp-strip-badge {
+  font-size: 10px;
+  font-weight: 900;
+  color: #67e8f9;
+  background: rgba(8, 145, 178, 0.35);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  border-radius: 6px;
+  padding: 1.5px 6px;
+  white-space: nowrap;
+}
+.bp-res-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+.bp-res-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(103, 232, 249, 0.24);
+  border-radius: 6px;
+  padding: 1.5px 5px;
+  font-size: 10px;
+  color: #ecfeff;
+  white-space: nowrap;
+}
+
+/* 2. ВЕРХНИЙ ПРАВЫЙ УГОЛ: Миникарта строго закреплена в правом верхнем углу */
+.hud-anchor-tr {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 22;
+}
+.hud-anchor-tr .minimap-box {
+  position: relative;
+  width: 144px;
+  height: 106px;
+  pointer-events: auto;
+}
+.hud-anchor-tr .minimap-box.expanded {
+  width: 248px;
+  height: 182px;
+}
+
+/* 3–5. НИЖНИЙ РЯД ВНУТРИ .hud-stage: КРУПНЫЙ ДЖОЙСТИК · ЦЕНТРАЛЬНЫЙ ХОТБАР · КРУПНЫЕ КНОПКИ БОЯ */
+.hud-stage .hud-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0 !important;
+  right: 0 !important;
+  transform: none !important;
+  width: 100%;
+  max-width: 100%;
+  height: 126px;
+  pointer-events: none;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.hud-stage .hud-joy-anchor {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.hud-stage .hud-hotbar-anchor {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 296px);
+  pointer-events: none;
+}
+.hud-stage .hud-act-anchor {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+/* КРУПНЫЙ ДЖОЙСТИК (118-124px) И КРУПНЫЕ КНОПКИ БОЯ (74px) + ПРЫЖКА (60px) БЕЗ УМЕНЬШЕНИЯ */
+.hud-stage .joystick-zone {
+  width: 120px;
+  height: 120px;
+  background-size: contain;
+}
+.hud-stage .joystick-knob {
+  width: 54px;
+  height: 54px;
+  top: 33px;
+  left: 33px;
+}
+.hud-stage .action-cluster {
+  display: flex;
+  align-items: flex-end;
+  gap: 13px;
+  pointer-events: auto;
+}
+.hud-stage .act-btn.jump {
+  width: 60px;
+  height: 60px;
+  margin-bottom: 18px;
+}
+.hud-stage .act-btn.primary {
+  width: 76px;
+  height: 76px;
+}
+.hud-stage .act-lbl {
+  font-size: 9.5px;
+}
+
+/* МОДАЛКИ: СТРОГИЕ ГРАНИЦЫ */
+.dialog-modal {
+  max-width: 92vw;
+  max-height: 85dvh;
+  overflow-y: auto;
+  margin: auto;
+}
+
+/* ПРАВИЛА ИГРЫ И ДОГОВОР ИСПОЛЬЗОВАНИЯ */
+.rules-tile {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(146, 64, 14, 0.28);
+}
+.rules-link-btn {
+  background: transparent;
+  border: none;
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.rules-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rules-sec {
+  background: rgba(30, 23, 17, 0.90);
+  border: 1px solid rgba(180, 130, 80, 0.35);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.rules-sec.warn {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(127, 29, 29, 0.22);
+}
+.rules-sec h4 {
+  font-size: 12px;
+  font-weight: 900;
+  color: #fde047;
+  margin-bottom: 4px;
+}
+.rules-sec p {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #e7e5e4;
+}
+
+/* АВТОМАТИЧЕСКОЕ МАСШТАБИРОВАНИЕ НА СМАРТФОНАХ (height < 520px или width < 900px) */
+@media (max-height: 520px), (max-width: 900px) {
+  :root {
+    --ui-scale: 0.80;
+  }
+  .hud-anchor-tl {
+    max-width: calc((100% - 112px) / var(--ui-scale));
+    gap: 3px;
+  }
+  .hud-anchor-tr .minimap-box {
+    width: 100px;
+    height: 70px;
+  }
+  .hud-anchor-tr .minimap-box.expanded {
+    width: 196px;
+    height: 138px;
+  }
+  .hud-stage .hud-hotbar-anchor {
+    max-width: calc(100% - 284px);
+  }
+  .hud-stage .hotbar {
+    padding: 3px 5px;
+    gap: 3px;
+  }
+  .hud-stage .hot-slot {
+    width: 39px;
+    height: 41px;
+    min-width: 36px;
+  }
+  .hud-stage .hot-slot.backpack-btn {
+    width: 42px;
+  }
+  /* Джойстик и кнопки боя на мобильных остаются КРУПНЫМИ (118px / 74px + 60px) */
+  .hud-stage .joystick-zone {
+    width: 118px;
+    height: 118px;
+  }
+  .hud-stage .joystick-knob {
+    width: 52px;
+    height: 52px;
+    top: 33px;
+    left: 33px;
+  }
+  .hud-stage .act-btn.jump {
+    width: 60px;
+    height: 60px;
+    margin-bottom: 16px;
+  }
+  .hud-stage .act-btn.primary {
+    width: 74px;
+    height: 74px;
+  }
+}
+
+@media (max-height: 400px) {
+  :root {
+    --ui-scale: 0.74;
+  }
+  .hud-stage .hot-slot {
+    width: 35px;
+    height: 37px;
+    min-width: 33px;
   }
 }
