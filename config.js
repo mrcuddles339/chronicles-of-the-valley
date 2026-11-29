@@ -534,7 +534,7 @@ const SPRITE_PATHS = {
   furnace_lv8: 'assets/furnace_lv8.png',
   furnace_lv9: 'assets/furnace_lv9.png',
   furnace_lv10: 'assets/furnace_lv10.png',
-  furnace_frozen: 'assets/furnace_frozen.png',
+  furnace_frozen: 'assets/furnace_lv1.png',
   base_mine_lv1: 'assets/base_mine_lv1.png',
   base_mine_lv2: 'assets/base_mine_lv2.png',
   base_mine_lv3: 'assets/base_mine_lv3.png',
