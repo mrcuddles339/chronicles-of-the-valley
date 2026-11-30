@@ -106,6 +106,10 @@ function getBiomeAtTile(tx, ty) {
   if (state.scene === 'mine1') return t('biome.mine1');
   if (state.scene === 'mine2') return t('biome.mine2');
   if (state.scene === 'mine3') return t('biome.mine3');
+  if (state.scene && state.scene.startsWith('mine')) {
+    const fl = parseInt(state.scene.slice(4), 10) || 4;
+    return t('mine.floor_badge', { n: fl });
+  }
 
   const g = scenes.world.ground[ty] && scenes.world.ground[ty][tx];
   if (g === 14) return t('biome.ocean');
@@ -338,13 +342,11 @@ function generateWorldScene(explicitSeed = null) {
   fillGroundRect(w, 194, 149, 227, 150, 1); // Дорога Запад-Восток
   fillGroundRect(w, 210, 138, 210, 161, 1); // Дорога Север-Юг
 
-  // Ключевые стартовые постройки базы: Печь, Шахта, Магазин, Клан (Клан/PvP/Босс/Цитадель), Архив и Дом Героя (Питомцы)
+  // Стартовые постройки базы (Зал Клана открывается с Печи Ур.3, Архив Технологий — с Печи Ур.6 через меню «Строить»!)
   w.buildings.push(
     { uid: 'b_central_furnace', type: 'central_furnace', level: 1, isPlayerOwned: true, tx: 209, ty: 148, w: 3, h: 3, label: 'Центральная Печь' },
     { uid: 'b_base_mine', type: 'base_mine', level: 1, isPlayerOwned: true, tx: 215, ty: 147, w: 3, h: 2, label: 'Шахта Базы' },
     { uid: 'b_base_shop', type: 'base_shop', level: 1, isPlayerOwned: true, tx: 203, ty: 147, w: 3, h: 3, label: 'Торговая Лавка' },
-    { uid: 'b_clan_hall', type: 'clan_hall', level: 1, isPlayerOwned: true, tx: 203, ty: 142, w: 3, h: 3, label: 'Клан' },
-    { uid: 'b_tech_archive', type: 'tech_archive', level: 1, isPlayerOwned: true, tx: 215, ty: 142, w: 3, h: 3, label: 'Архив Технологий' },
     { uid: 'b_hero_house', type: 'house', level: 1, isPlayerOwned: true, tx: 198, ty: 152, w: 3, h: 3, label: 'Дом Героя' }
   );
 

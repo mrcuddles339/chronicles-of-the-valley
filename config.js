@@ -121,11 +121,15 @@ function getClientIdentity() {
     lang: ''
   };
 }
-const IS_MOBILE_DEVICE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-  (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 900);
+const TG_PLATFORM = String(getTelegramWebApp()?.platform || '').toLowerCase();
+const IS_MOBILE_DEVICE = ['ios', 'android', 'android_x'].includes(TG_PLATFORM) ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+  (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 950);
 
 if (IS_MOBILE_DEVICE) {
   document.body.classList.add('is-mobile');
+} else {
+  document.body.classList.add('is-desktop-pc');
 }
 
 function syncTelegramSafeAreas() {
@@ -618,12 +622,13 @@ const SPRITE_PATHS = {
   tier_rank_4: 'assets/tier_rank_4.png',
   tier_rank_5: 'assets/tier_rank_5.png',
   citadel_fortress: 'assets/citadel_fortress.png',
+  clan_castle: 'assets/clan_castle.png',
   guardian_crown_badge: 'assets/guardian_crown_badge.png'
 };
 
 // Все эндгейм-текстуры и Печь ур. 1–10 уже добавлены в assets/ (фолбэк пуст, грузим напрямую)
 const FUTURE_SPRITE_FALLBACKS = {};
-const ASSET_CACHE_VER = '12';
+const ASSET_CACHE_VER = '14';
 
 function resolveSpriteKey(rawName) {
   const aliased = ICON_ALIASES[rawName] || rawName;
@@ -929,11 +934,24 @@ const CORE_PRELOAD_SPRITES = [
   'base_mine_lv1', 'base_shop_lv1', 'warehouse_lv1', 'workshop_lv1',
   'build_slot_empty', 'build_slot_locked', 'build_scaffold',
   'steel_ingot_icon', 'parts_gear_icon', 'provisions_crate_icon', 'speedup_clock_icon', 'blueprint_icon',
-  'wooden_bridge', 'oak_old', 'pine_old', 'stone', 'mine_seamless_floor', 'world_boss_leviathan',
+  'wooden_bridge', 'oak_old', 'pine_old', 'stone', 'mine_seamless_floor', 'land_mine_one', 'land_mine_two',
+  'mine_rock_pile', 'mine_crystal_vein', 'mine_boss_marauder', 'coal_ore', 'iron_ore', 'gold_ore',
+  'diamond_ore', 'ruby_ore', 'mithril_ore', 'obsidian_ore', 'relic_mine', 'cave_spider', 'stone_golem', 'torch',
+  'clan_castle', 'tech_archive_building', 'world_boss_leviathan',
   'rails', 'rails_turn', 'chest', 'rare_chest', 'elevator', 'trolley',
   'axe_inventory', 'pickaxe_inventory', 'sword_inventory', 'shovel_inventory', 'hoe_inventory'
 ];
 CORE_PRELOAD_SPRITES.forEach(s => ensureSpriteLoaded(s, true));
+
+function preloadMineSprites() {
+  [
+    'mine_seamless_floor', 'land_mine_one', 'land_mine_two',
+    'mine_rock_pile', 'mine_crystal_vein', 'mine_boss_marauder',
+    'stone', 'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'ruby_ore', 'mithril_ore', 'obsidian_ore', 'relic_mine',
+    'cave_spider', 'stone_golem', 'elevator', 'trolley', 'rails', 'rails_turn', 'torch', 'chest', 'rare_chest',
+    'ravine_land_one_vertical'
+  ].forEach(s => ensureSpriteLoaded(s, true));
+}
 
 const WARMUP_WORLD_SPRITES = [
   'oak_young', 'pine_young', 'winter_pine_old', 'winter_pine_young', 'palm_old', 'palm_young', 'cactus_old', 'berry_bush',
@@ -1014,9 +1032,9 @@ function isHomeTownBuilding(b) {
 // 2. ГОРЯЧИЕ КЛАВИШИ И ПОШАГОВЫЕ ПОДСКАЗКИ
 // =========================================================================
 const DEFAULT_KEYBINDS = {
-  inventory: 'KeyR',
+  inventory: 'KeyI',
   craft: 'KeyC',
-  build: 'KeyF',
+  build: 'KeyB',
   backpack: 'KeyE',
   war: 'KeyG',
   pets: 'KeyP',
@@ -1369,18 +1387,18 @@ const BUILDINGS_CATALOG = {
     desc: 'Открывает доступ к Бирже Рабочих и контрактам автономной добычи. Взаимодействие только рядом со зданием.'
   },
   clan_hall: {
-    id: 'clan_hall', name: 'Клан', sprite: 'citadel_fortress',
-    sprites: ['citadel_fortress', 'citadel_fortress', 'citadel_fortress'],
-    w: 3, h: 3, survivalBase: true, hasInterior: false, hiddenInBuild: true, maxLevel: 10, minFurnaceLv: 1,
-    cost: { wood: 30, stone: 24, iron: 10 },
-    desc: 'Штаб Клана: управление кланом, PvP-рейды, Мировой Босс и Битва за Цитадель.'
+    id: 'clan_hall', name: 'Зал Клана', sprite: 'clan_castle',
+    sprites: ['clan_castle', 'clan_castle', 'clan_castle'],
+    w: 3, h: 3, survivalBase: true, hasInterior: false, hiddenInBuild: false, uniqueLimit: 1, maxLevel: 10, minFurnaceLv: 3,
+    cost: { wood: 45, stone: 35, iron: 20, gold: 80 },
+    desc: 'Штаб Клана (открывается с Печи Ур.3): управление кланом, PvP-рейды, Мировой Босс и Битва за Цитадель.'
   },
   tech_archive: {
     id: 'tech_archive', name: 'Архив Технологий', sprite: 'tech_archive_building',
-    w: 3, h: 3, survivalBase: true, hasInterior: true, maxLevel: 10, minFurnaceLv: 2,
+    w: 3, h: 3, survivalBase: true, hasInterior: true, hiddenInBuild: false, uniqueLimit: 1, maxLevel: 10, minFurnaceLv: 6,
     slotKinds: ['economy', 'heavy'],
-    cost: { wood: 40, stone: 35, steel: 18, parts: 12 },
-    desc: 'Исследовательский центр: 3 ветки технологий по 30 уровней с параллельной очередью.'
+    cost: { wood: 65, stone: 55, steel: 28, parts: 18 },
+    desc: 'Исследовательский центр (открывается с Печи Ур.6): 3 ветки технологий по 30 уровней с параллельной очередью.'
   },
   blacksmith: { id: 'blacksmith', name: 'Оружейная Кузница', sprite: 'forge', w: 3, h: 3, hasInterior: true, cost: { wood: 14, stone: 16, iron: 6 }, desc: 'Кузница мастера Брута для ковки снаряжения.' },
   tavern: { id: 'tavern', name: 'Гранд-Таверна', sprite: 'tavern', w: 3, h: 3, hasInterior: true, cost: { wood: 22, stone: 12, gold: 40 }, desc: 'Место отдыха путников и героев долины.' },
@@ -2163,32 +2181,69 @@ function getReputationInfo() {
   return { label: t('rep.neutral', { r }), desc: t('rep.neutral_desc'), tradeMult: 1.0, tributeMult: 1.0 };
 }
 
+// Строгий белый список предметов, разрешённых для панели быстрого доступа (слоты 1–7):
+// ТОЛЬКО инструменты/оружие (вкл. лук и стрелы), все семена/саженцы, еда, аптечки и факелы!
+// Руды, камень, брёвна, слитки, ускорители, провизия и чертежи — СТРОГО только в Инвентаре/Рюкзаке.
+const HOTBAR_ALLOWED_IDS = new Set([
+  'axe', 'pickaxe', 'drill', 'sword', 'shovel', 'hoe', 'bow', 'arrows', 'fishing_rod', 'boat_item',
+  'seed_wheat', 'seed_carrot', 'seed_pumpkin', 'seed_strawberry',
+  'seed_berry', 'seed_oak', 'seed_pine', 'seed_winter_pine', 'seed_palm',
+  'bread', 'cookedMeat', 'cheese', 'meatCarrots', 'pumpkinSoup', 'strawberryPie', 'cookedFish',
+  'medkit', 'torch'
+]);
+
+function normalizeHotbarItemId(rawId) {
+  if (!rawId) return null;
+  const id = String(rawId).startsWith('item_') ? String(rawId).slice(5) : String(rawId);
+  if (id === 'seeds') return 'seed_wheat';
+  if (id === 'torches') return 'torch';
+  if (id === 'medkits') return 'medkit';
+  if (id === 'hasBow') return 'bow';
+  if (id === 'hasFishingRod') return 'fishing_rod';
+  if (id === 'hasBoat') return 'boat_item';
+  return id;
+}
+
+function isAllowedInHotbar(rawId) {
+  const id = normalizeHotbarItemId(rawId);
+  return Boolean(id && HOTBAR_ALLOWED_IDS.has(id));
+}
+
+function sanitizeHotbarConfig() {
+  if (!Array.isArray(state.hotbarConfig)) state.hotbarConfig = [...DEFAULT_HOTBAR_7];
+  while (state.hotbarConfig.length < 7) state.hotbarConfig.push(null);
+  state.hotbarConfig = state.hotbarConfig.slice(0, 7).map(raw => {
+    const id = normalizeHotbarItemId(raw);
+    return isAllowedInHotbar(id) ? id : null;
+  });
+}
+
 function isHotbarItemOwned(itemId) {
-  if (!itemId) return false;
-  const baseTool = BASE_TOOLS_CATALOG.find(t => t.id === itemId);
+  const id = normalizeHotbarItemId(itemId);
+  if (!id || !isAllowedInHotbar(id)) return false;
+  const baseTool = BASE_TOOLS_CATALOG.find(t => t.id === id);
   if (baseTool) {
     if (baseTool.alwaysOwned) return true;
     return (state[baseTool.countKey] || 0) > 0;
   }
-  const key = itemId.startsWith('item_') ? itemId.slice(5) : itemId;
-  return (state[key] || 0) > 0;
+  return (state[id] || 0) > 0;
 }
 
 function getHotbarItemSpec(itemId) {
-  if (!itemId) return { id: null, name: t('common.empty'), icon: '', isEmpty: true };
-  const baseTool = BASE_TOOLS_CATALOG.find(item => item.id === itemId);
+  const id = normalizeHotbarItemId(itemId);
+  if (!id || !isAllowedInHotbar(id)) return { id: null, name: t('common.empty'), icon: '', isEmpty: true };
+  const baseTool = BASE_TOOLS_CATALOG.find(item => item.id === id);
   if (baseTool) return { ...baseTool, name: t(`tool.${baseTool.id}`) };
-  const rawKey = itemId.startsWith('item_') ? itemId.slice(5) : itemId;
-  const stItem = STORABLE_KEYS.find(s => s.key === rawKey);
+  const stItem = STORABLE_KEYS.find(s => s.key === id);
   if (stItem) {
-    return { id: rawKey, name: getResName(stItem.key), icon: stItem.ico, countKey: stItem.key, isResourceItem: true, edible: Boolean(stItem.edible) };
+    return { id, name: getResName(stItem.key), icon: stItem.ico, countKey: stItem.key, isResourceItem: true, edible: Boolean(stItem.edible) };
   }
   return { id: null, name: t('common.empty'), icon: '', isEmpty: true };
 }
 
 function getActiveHotbarTool() {
   const cfg = state.hotbarConfig || DEFAULT_HOTBAR_7;
-  const id = cfg[state.activeSlot];
+  const id = normalizeHotbarItemId(cfg[state.activeSlot]);
   if (!id || !isHotbarItemOwned(id)) return { id: null, name: t('common.hand'), icon: '', isEmpty: true };
   return getHotbarItemSpec(id);
 }
@@ -2436,6 +2491,13 @@ function loadGameProgress(showToast = false) {
     if (Array.isArray(state.hotbarConfig)) {
       state.hotbarConfig = state.hotbarConfig.map(s => s === 'seeds' ? 'seed_wheat' : s);
     }
+    sanitizeHotbarConfig();
+    if (!state.placedTorches || typeof state.placedTorches !== 'object') {
+      state.placedTorches = { world: [], mine1: [], mine2: [], mine3: [], mine4: [], mine5: [], interior: [] };
+    }
+    ['world', 'mine1', 'mine2', 'mine3', 'mine4', 'mine5', 'interior'].forEach(k => {
+      if (!Array.isArray(state.placedTorches[k])) state.placedTorches[k] = [];
+    });
     if (!Array.isArray(state.baseSlots) || state.baseSlots.length === 0) {
       if (typeof createInitialBaseSlots === 'function') state.baseSlots = createInitialBaseSlots();
     }
@@ -2444,13 +2506,7 @@ function loadGameProgress(showToast = false) {
     if (typeof scenes !== 'undefined' && scenes.world) {
       if (Array.isArray(data.worldBuildings) && data.worldBuildings.length > 0) scenes.world.buildings = data.worldBuildings;
       if (data.worldRails) scenes.world.rails = data.worldRails;
-      // Гарантируем наличие ключевых интерактивных зданий (Клан, Архив, Дом Героя) даже в старых сейвах
-      if (!scenes.world.buildings.some(b => b.type === 'clan_hall')) {
-        scenes.world.buildings.push({ uid: 'b_clan_hall', type: 'clan_hall', level: 1, isPlayerOwned: true, tx: 203, ty: 142, w: 3, h: 3, label: 'Клан' });
-      }
-      if (!scenes.world.buildings.some(b => b.type === 'tech_archive')) {
-        scenes.world.buildings.push({ uid: 'b_tech_archive', type: 'tech_archive', level: 1, isPlayerOwned: true, tx: 215, ty: 142, w: 3, h: 3, label: 'Архив Технологий' });
-      }
+      // Гарантируем наличие Дома Героя (Зал Клана с Печи ур.3 и Архив с Печи ур.6 строятся игроком через «Строить»!)
       if (!scenes.world.buildings.some(b => b.type === 'house')) {
         scenes.world.buildings.push({ uid: 'b_hero_house', type: 'house', level: 1, isPlayerOwned: true, tx: 198, ty: 152, w: 3, h: 3, label: 'Дом Героя' });
       }

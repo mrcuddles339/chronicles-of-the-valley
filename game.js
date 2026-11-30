@@ -182,12 +182,9 @@ function getTileSpriteName(g, x, y) {
   }
 }
 
-// Пункт 3: овраги БЕЗ чёрных полос между тайлами + точный поворот *_vertical_down
-function drawAlignedRavineTile(octx, cur, x, y, gx, gy) {
+// Пункт 3 + V14: ОДНА цельная текстура разлома растягивается сразу на 3 клетки в ширину (3 * TILE_W)!
+function drawRavineBiomeBackground(octx, cur, x, y, gx, gy) {
   const info = (cur.ravines && cur.ravines[`${x},${y}`]) || { dir: 'v', part: 'mid', biome: 'grass' };
-  const hash = Math.abs((x * 73856093) ^ (y * 19349663));
-
-  // Подложка биома (без пустынных оврагов)
   const bgSprite = info.biome === 'snow' ? 'snow_one' : (info.biome === 'land' ? 'land_mine_one' : 'grass_one');
   if (isSpriteReady(bgSprite)) {
     const bgImg = SPRITES[bgSprite];
@@ -198,6 +195,12 @@ function drawAlignedRavineTile(octx, cur, x, y, gx, gy) {
       gx - 1, gy - 1, TILE_W + 2, TILE_H + 2
     );
   }
+}
+
+function drawUnifiedWideRavine(octx, cur, x, y, gx, gy) {
+  const info = (cur.ravines && cur.ravines[`${x},${y}`]) || null;
+  if (!info || (info.lane && info.lane !== 'center')) return;
+  const hash = Math.abs((x * 73856093) ^ (y * 19349663));
 
   const isEnd = info.part === 'end_up' || info.part === 'end_down' || info.part === 'end_left' || info.part === 'end_right';
   let sprName = 'ravine_grass_one_vertical';
@@ -218,14 +221,12 @@ function drawAlignedRavineTile(octx, cur, x, y, gx, gy) {
   if (!isSpriteReady(sprName)) return;
   const img = SPRITES[sprName];
 
-  // Обрезаем тонкую тёмную кромку исходного PNG по стыкам, чтобы убрать чёрные линии между блоками!
   const cropX = Math.max(2, Math.floor(img.naturalWidth * 0.04));
   const cropTop = Math.max(2, Math.floor(img.naturalHeight * 0.06));
   const cropBottom = isEnd ? Math.max(1, Math.floor(img.naturalHeight * 0.02)) : cropTop;
   const srcW = Math.max(8, img.naturalWidth - cropX * 2);
   const srcH = Math.max(8, img.naturalHeight - cropTop - cropBottom);
 
-  // Поворот от базового положения *_vertical_down (тупик смотрит ВНИЗ)
   let angle = 0;
   let isHorizDraw = false;
   if (info.part === 'end_down') {
@@ -243,23 +244,18 @@ function drawAlignedRavineTile(octx, cur, x, y, gx, gy) {
     isHorizDraw = true;
   }
 
+  // Растягиваем ОДНУ цельную текстуру разлома сразу на 3 клетки в ширину (3 * TILE_W / 3 * TILE_H)!
   octx.save();
   octx.translate(gx + TILE_W / 2, gy + TILE_H / 2);
   if (angle !== 0) octx.rotate(angle);
-  // Широкий овраг (3–4 тайла шириной): полосы left/center/right растягиваются с мягким затемнением дна
-  const laneScaleX = info.lane === 'center' ? 1.24 : (info.lane ? 1.14 : 1.04);
   if (isHorizDraw) {
-    const dw = (TILE_H + 6) * laneScaleX;
+    const dw = TILE_H * 3 + 4;
     const dh = TILE_W + 6;
     octx.drawImage(img, cropX, cropTop, srcW, srcH, -dw / 2, -dh / 2, dw, dh);
   } else {
-    const dw = (TILE_W + 6) * laneScaleX;
+    const dw = TILE_W * 3 + 4;
     const dh = TILE_H + 6;
     octx.drawImage(img, cropX, cropTop, srcW, srcH, -dw / 2, -dh / 2, dw, dh);
-  }
-  if (info.lane === 'center') {
-    octx.fillStyle = 'rgba(10, 8, 6, 0.24)';
-    octx.fillRect(-TILE_W / 2 - 2, -TILE_H / 2 - 2, TILE_W + 4, TILE_H + 4);
   }
   octx.restore();
 }
@@ -339,24 +335,33 @@ function buildTerrainChunk(cur, cx, cy) {
       octx.fillRect(gx, gy, TILE_W + 1, TILE_H + 1);
 
       if (g === 12) {
-        drawAlignedRavineTile(octx, cur, x, y, gx, gy);
+        drawRavineBiomeBackground(octx, cur, x, y, gx, gy);
         continue;
       }
 
-      // Подземный разлом / трещина в Шахте (tile = 15): опасный провал, нужно обходить или перепрыгивать
+      // Подземный разлом / трещина в Шахте (tile = 15): полноценная текстура разлома земли
       if (g === 15) {
-        octx.fillStyle = '#090707';
-        octx.fillRect(gx, gy, TILE_W + 1, TILE_H + 1);
-        octx.strokeStyle = '#7c2d12';
-        octx.lineWidth = 2.5;
-        octx.strokeRect(gx + 3, gy + 3, TILE_W - 6, TILE_H - 6);
-        octx.strokeStyle = 'rgba(249, 115, 22, 0.42)';
-        octx.lineWidth = 1.6;
-        octx.beginPath();
-        octx.moveTo(gx + 8, gy + 10);
-        octx.lineTo(gx + TILE_W * 0.48, gy + TILE_H * 0.54);
-        octx.lineTo(gx + TILE_W - 8, gy + TILE_H - 9);
-        octx.stroke();
+        if (isSpriteReady('ravine_land_one_vertical')) {
+          const rImg = SPRITES['ravine_land_one_vertical'];
+          const cxR = Math.max(2, Math.floor(rImg.naturalWidth * 0.05));
+          const cyR = Math.max(2, Math.floor(rImg.naturalHeight * 0.05));
+          const horizChasm = Boolean((cur.ground[y]?.[x - 1] === 15 || cur.ground[y]?.[x + 1] === 15) && !(cur.ground[y - 1]?.[x] === 15 || cur.ground[y + 1]?.[x] === 15));
+          octx.save();
+          octx.translate(gx + TILE_W / 2, gy + TILE_H / 2);
+          if (horizChasm) {
+            octx.rotate(Math.PI / 2);
+            octx.drawImage(rImg, cxR, cyR, rImg.naturalWidth - cxR * 2, rImg.naturalHeight - cyR * 2, -TILE_H / 2 - 2, -TILE_W / 2 - 2, TILE_H + 4, TILE_W + 4);
+          } else {
+            octx.drawImage(rImg, cxR, cyR, rImg.naturalWidth - cxR * 2, rImg.naturalHeight - cyR * 2, -TILE_W / 2 - 2, -TILE_H / 2 - 2, TILE_W + 4, TILE_H + 4);
+          }
+          octx.restore();
+        } else {
+          octx.fillStyle = '#120d0b';
+          octx.fillRect(gx, gy, TILE_W + 1, TILE_H + 1);
+          octx.strokeStyle = '#78350f';
+          octx.lineWidth = 2;
+          octx.strokeRect(gx + 3, gy + 3, TILE_W - 6, TILE_H - 6);
+        }
         continue;
       }
 
@@ -444,6 +449,21 @@ function buildTerrainChunk(cur, cx, cy) {
       }
 
       if (state.scene === 'world') drawWorldRailTile(octx, cur, x, y, gx, gy);
+    }
+  }
+
+  // Второй проход: ОДНА цельная текстура разлома растягивается сразу на 3 клетки в ширину (без обрезки по краям чанка!)
+  if (cur.ravines && Object.keys(cur.ravines).length > 0) {
+    for (let ly = -1; ly <= tilesY; ly++) {
+      const y = startY + ly;
+      if (y < 0 || y >= cur.h) continue;
+      for (let lx = -1; lx <= tilesX; lx++) {
+        const x = startX + lx;
+        if (x < 0 || x >= cur.w) continue;
+        if (cur.ground[y][x] === 12) {
+          drawUnifiedWideRavine(octx, cur, x, y, lx * TILE_W, ly * TILE_H);
+        }
+      }
     }
   }
 
@@ -792,9 +812,7 @@ function drawBuildingSprite(b, isGhost, interiorScale = null) {
   }
 
   const spriteToDraw = info.survivalBase ? getBaseBuildingSprite(b) : info.sprite;
-  if (!isGhost && !interiorScale && !info.isTrap && !info.isFloor) {
-    drawDynamicShadow(cx, bottomY + 2, drawWidth * 0.44, Math.max(46, drawWidth * 0.65));
-  }
+  // Тени под зданиями и постройками полностью отключены (V14)
   if (!drawSpriteAnchored(spriteToDraw, cx, bottomY + yOffset, drawWidth)) {
     ctx.fillStyle = '#78350f';
     ctx.fillRect(cx - drawWidth / 2, bottomY - drawWidth * 0.7, drawWidth, drawWidth * 0.7);
@@ -1436,13 +1454,10 @@ function drawDarknessAndTorches(camX, camY) {
   const lights = [];
 
   const holdingTorch = getActiveHotbarTool().id === 'torch' && state.torches > 0;
-  const fireflyFollows = state.starsPurchases?.firefly_pet && state.petStates?.firefly_pet?.mode === 'follow';
-  const foxFollows = state.starsPurchases?.fox_pet && state.petStates?.fox_pet?.mode === 'follow';
-  const hasLightSource = holdingTorch || fireflyFollows || foxFollows;
 
   if (mineFloor >= 5) {
-    // 5-й уровень Шахты: БЕЗ факела — абсолютная тьма; с факелом — свет СТРОГО на 1 блок вокруг игрока!
-    if (hasLightSource) {
+    // 5-й уровень Шахты: БЕЗ факела — абсолютная тьма; с факелом в руке — свет СТРОГО на 1 блок!
+    if (holdingTorch) {
       lights.push({
         wx: player.x,
         wy: player.y - 14,
@@ -1450,16 +1465,26 @@ function drawDarknessAndTorches(camX, camY) {
         warm: true
       });
     }
-  } else if (isMineScene() || (state.scene === 'world' && darknessAlpha >= 0.14)) {
-    const baseSelfRad = isMineScene()
-      ? (mineFloor <= 2 ? TILE_W * 3.0 : TILE_W * 1.65)
-      : TILE_W * 1.55;
-    lights.push({
-      wx: player.x,
-      wy: player.y - 16,
-      radius: hasLightSource ? (TILE_W * 5.0 + flicker) : baseSelfRad,
-      warm: hasLightSource
-    });
+  } else if (isMineScene()) {
+    // В Шахте (Ур. 1–4): освещение вокруг героя только с факелом в руке (или установленными на земле факелами)
+    if (holdingTorch) {
+      lights.push({
+        wx: player.x,
+        wy: player.y - 16,
+        radius: TILE_W * 4.8 + flicker,
+        warm: true
+      });
+    }
+  } else if (state.scene === 'world' && darknessAlpha >= 0.14) {
+    // Ночью на поверхности: БЕЗ постоянной ауры вокруг игрока — свет ТОЛЬКО если факел выбран в руке!
+    if (holdingTorch) {
+      lights.push({
+        wx: player.x,
+        wy: player.y - 16,
+        radius: TILE_W * 5.0 + flicker,
+        warm: true
+      });
+    }
   }
 
   // Тёплый свет Центральной Печи ночью на базе
@@ -1823,36 +1848,97 @@ function drawRainEffect() {
   ctx.restore();
 }
 
-function addFloatingText(x, y, text, color) {
-  state.floatingTexts.push({ x, y, text, color, life: 175, maxLife: 175 });
+function isDamageFloatingText(text) {
+  const s = String(text || '').trim();
+  return /^([⚔️💥🐺🦊⚙️🤝\s]*-\d+|-\d+\s*HP)/i.test(s);
+}
+
+function addFloatingText(x, y, text, color, opts = null) {
+  const now = performance.now();
+  const isDmg = Boolean(opts?.isDamage) || isDamageFloatingText(text);
+  if (isDmg) {
+    // Ограничиваем одновременные цифры урона до 7, чтобы не сливались при частых ударах
+    const dmgIndices = [];
+    for (let i = 0; i < state.floatingTexts.length; i++) {
+      if (state.floatingTexts[i].isDamage) dmgIndices.push(i);
+    }
+    while (dmgIndices.length >= 7) {
+      const oldestIdx = dmgIndices.shift();
+      state.floatingTexts.splice(oldestIdx, 1);
+      for (let k = 0; k < dmgIndices.length; k++) dmgIndices[k]--;
+    }
+    state.floatingTexts.push({
+      x: x + (Math.random() - 0.5) * 28,
+      y: y + (Math.random() - 0.5) * 6,
+      text: String(text),
+      color: color || '#fca5a5',
+      isDamage: true,
+      createdAt: now,
+      durationMs: 500
+    });
+    return;
+  }
+
+  // Обычные уведомления тоже ограничиваем (до 8 шт.), чтобы не загромождали экран
+  let nonDmgCount = state.floatingTexts.filter(f => !f.isDamage).length;
+  while (nonDmgCount >= 8) {
+    const idx = state.floatingTexts.findIndex(f => !f.isDamage);
+    if (idx === -1) break;
+    state.floatingTexts.splice(idx, 1);
+    nonDmgCount--;
+  }
+  state.floatingTexts.push({
+    x, y, text: String(text), color: color || '#fef3c7',
+    isDamage: false, createdAt: now, durationMs: 2200
+  });
 }
 
 function drawFloatingTexts(interiorScale = null) {
+  const now = performance.now();
   for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
     const f = state.floatingTexts[i];
-    f.y -= 0.28;
-    f.life--;
-    const alpha = f.life < 35 ? Math.max(0, f.life / 35) : 1;
+    const dur = f.durationMs || (f.isDamage ? 500 : 2200);
+    const elapsed = Math.max(0, now - (f.createdAt || now));
+    const progress = elapsed / dur;
+    if (progress >= 1) {
+      state.floatingTexts.splice(i, 1);
+      continue;
+    }
+
+    const driftY = f.isDamage ? (progress * 34) : (progress * 42);
+    const alpha = f.isDamage
+      ? Math.max(0, 1 - Math.pow(progress, 1.35))
+      : (progress > 0.72 ? Math.max(0, (1 - progress) / 0.28) : 1);
 
     const fx = interiorScale ? f.x * interiorScale.scaleX : f.x;
-    const fy = interiorScale ? f.y * interiorScale.scaleY : f.y;
+    const fy = (interiorScale ? f.y * interiorScale.scaleY : f.y) - driftY;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
-    const tw = ctx.measureText(f.text).width;
-    const bx = Math.round(fx - tw / 2 - 8);
-    const by = Math.round(fy - 14);
-    ctx.fillStyle = 'rgba(15, 12, 10, 0.80)';
-    ctx.beginPath();
-    ctx.roundRect(bx, by, tw + 16, 20, 6);
-    ctx.fill();
 
-    ctx.fillStyle = f.color || '#fef3c7';
-    ctx.fillText(f.text, Math.round(fx), Math.round(fy));
+    if (f.isDamage) {
+      // Полностью прозрачный фон (без чёрных квадратов!), чёткие цифры с тонкой тёмной обводкой
+      ctx.font = '900 13.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+      ctx.strokeText(f.text, Math.round(fx), Math.round(fy));
+      ctx.fillStyle = f.color || '#fca5a5';
+      ctx.fillText(f.text, Math.round(fx), Math.round(fy));
+    } else {
+      ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, sans-serif';
+      const tw = ctx.measureText(f.text).width;
+      const bx = Math.round(fx - tw / 2 - 7);
+      const by = Math.round(fy - 13);
+      ctx.fillStyle = 'rgba(15, 12, 10, 0.62)';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw + 14, 19, 6);
+      ctx.fill();
+      ctx.fillStyle = f.color || '#fef3c7';
+      ctx.fillText(f.text, Math.round(fx), Math.round(fy));
+    }
     ctx.restore();
-    if (f.life <= 0) state.floatingTexts.splice(i, 1);
   }
 }
 
@@ -2282,20 +2368,21 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     }
   }
 
-  // 2Б) Взаимодействие с объектами базы выживания и строительными слотами (СТРОГО С УЧЁТОМ ДИСТАНЦИИ ПОДХОДА!)
+  // 2Б) Взаимодействие со ВСЕМИ зданиями и слотами — СТРОГО по прямому клику/тапу по самому зданию!
+  // Кнопка удара/действия (clickTx === null) НИКОГДА не открывает и не входит ни в одно здание!
+  const isDirectTileTap = clickTx !== null && clickTy !== null;
+  const isTapInsideBuilding = (b) => isDirectTileTap && tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h;
   const APPROACH_RADIUS = 115;
   const startAutoWalk = (targetX, targetY, onArrive) => {
     state.autoWalkTarget = { x: targetX, y: targetY, onArrive, startedAt: Date.now() };
     addFloatingText(player.x, player.y - 46, t('msg.approach_closer'), '#fde047');
   };
 
-  if (state.scene === 'world' && !state.isOnBoat) {
+  if (state.scene === 'world' && !state.isOnBoat && isDirectTileTap) {
     const clickedBaseBld = cur.buildings.find(b => {
       const cat = BUILDINGS_CATALOG[b.type];
       if (!cat || !cat.survivalBase) return false;
-      const inTile = clickTx !== null && tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h;
-      const near = Math.hypot(player.x - (b.tx + b.w / 2) * TILE_W, player.y - (b.ty + b.h / 2) * TILE_H) < APPROACH_RADIUS;
-      return inTile || (clickTx === null && near);
+      return isTapInsideBuilding(b);
     });
     if (clickedBaseBld) {
       const doorX = (clickedBaseBld.tx + clickedBaseBld.w / 2) * TILE_W;
@@ -2335,9 +2422,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
 
     const clickedSlot = (state.baseSlots || []).find(sl => {
       if (sl.buildingUid) return false;
-      const inTile = clickTx !== null && tx >= sl.tx && tx < sl.tx + sl.w && ty >= sl.ty && ty < sl.ty + sl.h;
-      const near = Math.hypot(player.x - (sl.tx + sl.w / 2) * TILE_W, player.y - (sl.ty + sl.h / 2) * TILE_H) < 92;
-      return inTile || (clickTx === null && near);
+      return isTapInsideBuilding(sl);
     });
     if (clickedSlot) {
       const sx = (clickedSlot.tx + clickedSlot.w / 2) * TILE_W;
@@ -2351,12 +2436,8 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     }
   }
 
-  // 3) Конюшня -> меню скакунов и питомцев
-  const stableObj = cur.buildings.find(b =>
-    b.type === 'stable' &&
-    (Math.hypot(player.x - (b.tx + 2) * TILE_W, player.y - (b.ty + 1.5) * TILE_H) < APPROACH_RADIUS ||
-      (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-  );
+  // 3) Конюшня -> меню скакунов и питомцев (СТРОГО по прямому клику/тапу)
+  const stableObj = isDirectTileTap ? cur.buildings.find(b => b.type === 'stable' && isTapInsideBuilding(b)) : null;
   if (stableObj) {
     const sx = (stableObj.tx + stableObj.w / 2) * TILE_W, sy = (stableObj.ty + stableObj.h + 0.4) * TILE_H;
     if (Math.hypot(player.x - sx, player.y - sy) > APPROACH_RADIUS + 15) {
@@ -2366,12 +2447,8 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     togglePanel('pets'); return;
   }
 
-  // 4) Древний Алтарь
-  const altar = cur.buildings.find(b =>
-    b.type === 'ancient_altar' &&
-    (Math.hypot(player.x - (b.tx + 1.5) * TILE_W, player.y - (b.ty + 1.5) * TILE_H) < APPROACH_RADIUS ||
-      (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-  );
+  // 4) Древний Алтарь (СТРОГО по прямому клику/тапу)
+  const altar = isDirectTileTap ? cur.buildings.find(b => b.type === 'ancient_altar' && isTapInsideBuilding(b)) : null;
   if (altar) {
     const ax = (altar.tx + 1.5) * TILE_W, ay = (altar.ty + 3.2) * TILE_H;
     if (Math.hypot(player.x - ax, player.y - ay) > APPROACH_RADIUS + 15) {
@@ -2381,13 +2458,9 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     togglePanel('altar'); return;
   }
 
-  // 5) Шахтный лифт (СТРОГО ПОСЛЕ ПОДХОДА!) / Дом Найма (Биржа Рабочих) / Кровать
-  if (isMineScene()) {
-    const elev = cur.buildings.find(b =>
-      b.type === 'elevator_pad' &&
-      (Math.hypot(player.x - (b.tx + 1) * TILE_W, player.y - (b.ty + 1) * TILE_H) < APPROACH_RADIUS ||
-        (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-    );
+  // 5) Шахтный лифт / Дом Найма / Кровать — СТРОГО по прямому клику/тапу!
+  if (isMineScene() && isDirectTileTap) {
+    const elev = cur.buildings.find(b => b.type === 'elevator_pad' && isTapInsideBuilding(b));
     if (elev) {
       const ex = (elev.tx + 1) * TILE_W, ey = (elev.ty + 1) * TILE_H;
       if (Math.hypot(player.x - ex, player.y - ey) > APPROACH_RADIUS) {
@@ -2399,12 +2472,8 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     }
   }
 
-  // Биржа Рабочих открывается ТОЛЬКО после постройки «Дома найма» (hiring_house) и при подходе к нему!
-  const hiringBld = cur.buildings.find(b =>
-    b.type === 'hiring_house' &&
-    (Math.hypot(player.x - (b.tx + b.w / 2) * TILE_W, player.y - (b.ty + b.h / 2) * TILE_H) < APPROACH_RADIUS ||
-      (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-  );
+  // Биржа Рабочих открывается ТОЛЬКО после постройки «Дома найма» и по прямому клику!
+  const hiringBld = isDirectTileTap ? cur.buildings.find(b => b.type === 'hiring_house' && isTapInsideBuilding(b)) : null;
   if (hiringBld) {
     const hx = (hiringBld.tx + hiringBld.w / 2) * TILE_W, hy = (hiringBld.ty + hiringBld.h + 0.4) * TILE_H;
     if (Math.hypot(player.x - hx, player.y - hy) > APPROACH_RADIUS) {
@@ -2414,11 +2483,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     togglePanel('workers');
     return;
   }
-  const oldBoard = cur.buildings.find(b =>
-    b.type === 'bulletin_board' &&
-    (Math.hypot(player.x - (b.tx + b.w / 2) * TILE_W, player.y - (b.ty + b.h / 2) * TILE_H) < APPROACH_RADIUS ||
-      (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-  );
+  const oldBoard = isDirectTileTap ? cur.buildings.find(b => b.type === 'bulletin_board' && isTapInsideBuilding(b)) : null;
   if (oldBoard) {
     const hasHiringHouse = scenes.world.buildings.some(x => x.type === 'hiring_house' && !x.isConstructing);
     if (!hasHiringHouse) {
@@ -2429,28 +2494,19 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     return;
   }
 
-  const bed = cur.buildings.find(b =>
-    b.type === 'bed_furniture' &&
-    (Math.hypot(player.x - (b.tx + 1) * TILE_W, player.y - (b.ty + 1) * TILE_H) < 95 ||
-      (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-  );
+  const bed = isDirectTileTap ? cur.buildings.find(b => b.type === 'bed_furniture' && isTapInsideBuilding(b)) : null;
   if (bed) {
     state.hp = getPlayerMaxHp(); state.food = 100;
     addFloatingText(player.x, player.y - 44, t('msg.rested'), '#4ade80');
     updateHUD(); return;
   }
 
-  // 6) Сундуки, Редкие сундуки, Склад добычи — СТРОГО по хитбоксу самого сундука (1 клетка)!
-  const storageObj = cur.buildings.find(b => {
+  // 6) Сундуки, Редкие сундуки, Склад добычи — СТРОГО по прямому клику по самому сундуку!
+  const storageObj = isDirectTileTap ? cur.buildings.find(b => {
     if (b.type !== 'chest_box' && b.type !== 'rare_chest' && b.type !== 'loot_storage') return false;
     const cxB = (b.tx + b.w / 2) * TILE_W, cyB = (b.ty + b.h / 2) * TILE_H;
-    const playerDist = Math.hypot(player.x - cxB, player.y - cyB);
-    if (clickTx !== null) {
-      const hitExactTile = tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h;
-      return hitExactTile && playerDist < 115;
-    }
-    return playerDist <= 58;
-  });
+    return isTapInsideBuilding(b) && Math.hypot(player.x - cxB, player.y - cyB) < 125;
+  }) : null;
   if (storageObj) {
     if (storageObj.uid === 'rare_chest_mine_3') grantRelicIfNew('relic_mine');
     if (storageObj.relicGrant) grantRelicIfNew(storageObj.relicGrant);
@@ -2459,36 +2515,43 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     return;
   }
 
-  // 7) Сторожевая Башня: если в руке Лук — залезаем наверх, иначе входим внутрь!
-  if (state.scene === 'world' && !state.isOnBoat) {
-    const tower = cur.buildings.find(b =>
-      b.type === 'tower' &&
-      (Math.hypot(player.x - (b.tx + 1) * TILE_W, player.y - (b.ty + 1) * TILE_H) < 92 ||
-        (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h))
-    );
+  // 7) Сторожевая Башня (СТРОГО по прямому клику/тапу)
+  if (state.scene === 'world' && !state.isOnBoat && isDirectTileTap) {
+    const tower = cur.buildings.find(b => b.type === 'tower' && isTapInsideBuilding(b));
     if (tower && slot === 'bow') { toggleClimbTower(tower); return; }
   }
 
-  // 8) Вход в здания ТОЛЬКО в своём городе/базе (в других биомах вход закрыт!)
-  if (state.scene === 'world' && !state.isOnBoat) {
-    for (const b of cur.buildings) {
-      const cat = BUILDINGS_CATALOG[b.type];
-      if (!cat) continue;
-      const doorX = (b.tx + b.w / 2) * TILE_W, doorY = (b.ty + b.h) * TILE_H;
-      if (Math.hypot(player.x - doorX, player.y - doorY) < 82) {
-        if (b.type === 'mine_entrance') {
-          state.returnPos = { x: player.x, y: player.y + 24 };
-          state.isMounted = false;
-          goToMineLevel('mine1');
-          return;
-        }
-        if (cat.hasInterior || INTERIOR_BG_MAP[b.type]) {
-          if (!isHomeTownBuilding(b)) {
-            addFloatingText(player.x, player.y - 44, t('msg.interior_town_only'), '#fbbf24');
+  // 8) Вход во ВСЕ здания (вкл. Дом Героя, Шахту и др.) — СТРОГО по прямому клику/тапу по самому зданию!
+  if (state.scene === 'world' && !state.isOnBoat && isDirectTileTap) {
+    const clickedEnterBld = cur.buildings.find(b => isTapInsideBuilding(b));
+    if (clickedEnterBld) {
+      const cat = BUILDINGS_CATALOG[clickedEnterBld.type];
+      if (cat && !cat.survivalBase) {
+        const doorX = (clickedEnterBld.tx + clickedEnterBld.w / 2) * TILE_W;
+        const doorY = (clickedEnterBld.ty + clickedEnterBld.h + 0.4) * TILE_H;
+        const distDoor = Math.hypot(player.x - doorX, player.y - doorY);
+        const distCenter = Math.hypot(player.x - (clickedEnterBld.tx + clickedEnterBld.w / 2) * TILE_W, player.y - (clickedEnterBld.ty + clickedEnterBld.h / 2) * TILE_H);
+        const enterFn = () => {
+          if (clickedEnterBld.type === 'mine_entrance') {
+            state.returnPos = { x: player.x, y: player.y + 24 };
+            state.isMounted = false;
+            goToMineLevel('mine1');
             return;
           }
-          if (cat.survivalBase) continue; // у зданий базы вход по кнопке внутри окна здания
-          enterHomeBuildingInterior(b.uid);
+          if (cat.hasInterior || INTERIOR_BG_MAP[clickedEnterBld.type]) {
+            if (!isHomeTownBuilding(clickedEnterBld)) {
+              addFloatingText(player.x, player.y - 44, t('msg.interior_town_only'), '#fbbf24');
+              return;
+            }
+            enterHomeBuildingInterior(clickedEnterBld.uid);
+          }
+        };
+        if (clickedEnterBld.type === 'mine_entrance' || cat.hasInterior || INTERIOR_BG_MAP[clickedEnterBld.type]) {
+          if (Math.min(distDoor, distCenter) > APPROACH_RADIUS) {
+            startAutoWalk(doorX, doorY, enterFn);
+            return;
+          }
+          enterFn();
           return;
         }
       }
@@ -2605,19 +2668,28 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     return;
   }
 
-  // 13) Факел / Забор / Сундук из хотбара
+  // 13) Факел (установка на землю и на поверхности, и внутри ЛЮБОГО этажа Шахты!)
   if (slot === 'torch') {
+    if (state.scene === 'interior') return;
     if (state.torches <= 0) { addFloatingText(player.x, player.y - 40, t('msg.need_torches'), '#f87171'); return; }
+    if (!state.placedTorches || typeof state.placedTorches !== 'object') state.placedTorches = {};
+    if (!Array.isArray(state.placedTorches[state.scene])) state.placedTorches[state.scene] = [];
     const tList = state.placedTorches[state.scene];
     const ptx = Math.floor(player.x / TILE_W), pty = Math.floor(player.y / TILE_H);
-    const placeTx = Math.hypot((tx + 0.5) * TILE_W - player.x, (ty + 0.5) * TILE_H - player.y) < 130 ? tx : ptx;
-    const placeTy = Math.hypot((tx + 0.5) * TILE_W - player.x, (ty + 0.5) * TILE_H - player.y) < 130 ? ty : pty;
+    const useClickPos = isDirectTileTap && Math.hypot((tx + 0.5) * TILE_W - player.x, (ty + 0.5) * TILE_H - player.y) < 150;
+    const placeTx = useClickPos ? tx : ptx;
+    const placeTy = useClickPos ? ty : pty;
+    const gAt = cur.ground[placeTy]?.[placeTx];
+    if (gAt === undefined || gAt === 2 || gAt === 12 || gAt === 14 || gAt === 15 || (isMineScene() && gAt === 11)) {
+      return;
+    }
     if (!tList.some(t => t.tx === placeTx && t.ty === placeTy)) {
       state.torches--;
       tList.push({ tx: placeTx, ty: placeTy });
       SoundEngine.playBuild();
-      addFloatingText(placeTx * TILE_W, placeTy * TILE_H - 18, t('msg.torch_placed'), '#fbbf24');
+      addFloatingText((placeTx + 0.5) * TILE_W, placeTy * TILE_H - 18, t('msg.torch_placed'), '#fbbf24');
       updateHUD();
+      saveGameProgress(false);
     }
     return;
   }
@@ -3599,7 +3671,10 @@ function getAvailableBackpackItems() {
   const list = [];
   const addedKeys = new Set();
 
+  // Строгий фильтр: в слоты быстрого доступа (1–7) разрешены ТОЛЬКО используемые в руках предметы!
+  // (инструменты, оружие, лук и стрелы, все семена/саженцы, еда, аптечки и факелы)
   BASE_TOOLS_CATALOG.forEach(item => {
+    if (!isAllowedInHotbar(item.id)) return;
     if (isHotbarItemOwned(item.id)) {
       list.push({ id: item.id, name: t(`tool.${item.id}`), icon: item.icon, count: item.countKey ? (state[item.countKey] || 0) : null });
       addedKeys.add(item.id);
@@ -3607,13 +3682,14 @@ function getAvailableBackpackItems() {
     }
   });
 
-  // Любой другой имеющийся предмет из инвентаря (Морковь, Пшеница, Еда, Карта Сокровищ и т.д.)
+  // Стрелы и вся готовая еда (разрешённые в HOTBAR_ALLOWED_IDS)
   STORABLE_KEYS.forEach(it => {
-    if (addedKeys.has(it.key)) return;
-    if (it.key === 'gold' || it.key === 'hasBoat') return;
+    const normId = normalizeHotbarItemId(it.key);
+    if (!isAllowedInHotbar(normId) || addedKeys.has(normId) || addedKeys.has(it.key)) return;
     const val = state[it.key] || 0;
     if (val > 0) {
-      list.push({ id: it.key, name: getResName(it.key, true), icon: it.ico, count: val });
+      list.push({ id: normId, name: getResName(it.key, true), icon: it.ico, count: val });
+      addedKeys.add(normId);
       addedKeys.add(it.key);
     }
   });
@@ -3664,16 +3740,17 @@ function clearHotbarSlot() {
   saveGameProgress(false);
 }
 
-// 1 предмет = 1 слот: если предмет уже есть в другом слоте, меняем их местами (без дублирования!)
+// 1 предмет = 1 слот: если предмет уже есть в другом слоте, меняем их местами (строго по фильтру!)
 function assignHotbarSlot(itemId) {
-  if (!isHotbarItemOwned(itemId)) return;
+  const normId = normalizeHotbarItemId(itemId);
+  if (!isAllowedInHotbar(normId) || !isHotbarItemOwned(normId)) return;
   const targetIdx = state.cfgSlotSelected;
-  const existingIdx = state.hotbarConfig.indexOf(itemId);
+  const existingIdx = state.hotbarConfig.indexOf(normId);
   if (existingIdx !== -1 && existingIdx !== targetIdx) {
     const prevInTarget = state.hotbarConfig[targetIdx];
     state.hotbarConfig[existingIdx] = prevInTarget;
   }
-  state.hotbarConfig[targetIdx] = itemId;
+  state.hotbarConfig[targetIdx] = normId;
   SoundEngine.playClick();
   renderBackpackPanel();
   renderHotbarUI();
@@ -3857,11 +3934,23 @@ function openBuildCatalog() {
 }
 
 function selectBlueprintForBuild(bpId) {
+  const bp = BUILDINGS_CATALOG[bpId];
+  if (!bp) return;
+  const fLv = getFurnaceLevel();
+  if (bp.minFurnaceLv && fLv < bp.minFurnaceLv) {
+    addFloatingText(player.x, player.y - 44, t('msg.need_furnace_lv', { lv: bp.minFurnaceLv }), '#f87171');
+    return;
+  }
+  if (bp.uniqueLimit && scenes.world.buildings.filter(b => b.type === bpId).length >= bp.uniqueLimit) {
+    addFloatingText(player.x, player.y - 44, t('panel.stars.owned'), '#fbbf24');
+    return;
+  }
   state.selectedBlueprint = bpId;
   state.buildSubMode = 'build';
   state.buildModeActive = true;
   state.activePanel = null;
   document.getElementById('buildPanel').classList.remove('open');
+  syncPanelBackdrop();
   SoundEngine.playClick();
   updateBuildFloatBar();
 }
@@ -3872,6 +3961,7 @@ function activateBuildActionMode(mode) {
   state.buildModeActive = true;
   state.activePanel = null;
   document.getElementById('buildPanel').classList.remove('open');
+  syncPanelBackdrop();
   SoundEngine.playClick();
   updateBuildFloatBar();
 }
@@ -3881,6 +3971,7 @@ function exitBuildMode() {
   state.buildModeActive = false;
   state.movingBuilding = null;
   if (state.activePanel === 'build') togglePanel(null);
+  syncPanelBackdrop();
   updateBuildFloatBar();
 }
 
@@ -3903,16 +3994,24 @@ function renderBuildGrid() {
   const buildable = Object.values(BUILDINGS_CATALOG).filter(b =>
     !b.hiddenInBuild || (b.outpostBuildable && fLv >= (b.minFurnaceLv || 1))
   );
-  g.innerHTML = buildable.map(b => `
-    <div class="item-card ${state.selectedBlueprint === b.id ? 'selected' : ''}" onclick="selectBlueprintForBuild('${b.id}')">
-      <div class="craft-big-icon">${texIcon(b.sprite, 46)}</div>
-      <div style="flex:1;">
-        <div class="ic-title">${getBuildingName(b.id)}</div>
-        <div class="ic-meta">${getBuildingDesc(b.id)}</div>
-        <div class="ic-costs">${formatCosts(b.cost)}</div>
+  g.innerHTML = buildable.map(b => {
+    const lockedLv = Boolean(b.minFurnaceLv && fLv < b.minFurnaceLv);
+    const alreadyBuilt = Boolean(b.uniqueLimit && scenes.world.buildings.filter(x => x.type === b.id).length >= b.uniqueLimit);
+    const badgeHtml = alreadyBuilt
+      ? `<span class="star-owned-badge" style="margin-top:4px; display:inline-block;">✅ ${t('panel.stars.owned')}</span>`
+      : (lockedLv ? `<span class="unlock-badge locked" style="margin-top:4px; display:inline-block;">🔒 ${t('panel.base.need_furnace_lv', { lv: b.minFurnaceLv })}</span>` : '');
+    return `
+      <div class="item-card ${state.selectedBlueprint === b.id ? 'selected' : ''} ${(lockedLv || alreadyBuilt) ? 'locked-card' : ''}" onclick="selectBlueprintForBuild('${b.id}')">
+        <div class="craft-big-icon">${texIcon(b.sprite, 46)}</div>
+        <div style="flex:1;">
+          <div class="ic-title">${getBuildingName(b.id)}</div>
+          <div class="ic-meta">${getBuildingDesc(b.id)}</div>
+          <div class="ic-costs">${formatCosts(b.cost)}</div>
+          ${badgeHtml}
+        </div>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function setBuildSubMode(mode) {
@@ -4004,6 +4103,15 @@ function handleBuildMapTap(tx, ty) {
   }
 
   const bp = BUILDINGS_CATALOG[state.selectedBlueprint];
+  const fLv = getFurnaceLevel();
+  if (bp.minFurnaceLv && fLv < bp.minFurnaceLv) {
+    addFloatingText(tx * TILE_W, ty * TILE_H, t('msg.need_furnace_lv', { lv: bp.minFurnaceLv }), '#f87171');
+    return;
+  }
+  if (bp.uniqueLimit && cur.buildings.filter(b => b.type === bp.id).length >= bp.uniqueLimit) {
+    addFloatingText(tx * TILE_W, ty * TILE_H, t('panel.stars.owned'), '#fbbf24');
+    return;
+  }
   if (!bp.isFloor) {
     const check = canPlaceBuildingStrict(tx, ty, bp.w, bp.h, null, Boolean(bp.isBridge), Boolean(bp.isRail));
     if (!check.ok) { addFloatingText(tx * TILE_W, ty * TILE_H, check.reason, '#f87171'); return; }
@@ -4111,7 +4219,10 @@ function togglePanel(name) {
     name = 'coop';
   }
 
-  if (name !== null && name !== 'fishing') resetMovementInputs();
+  if (name !== null && name !== 'fishing') {
+    resetMovementInputs();
+    document.getElementById('chestModal')?.classList.remove('open');
+  }
   if (name !== 'build') state.buildModeActive = false;
   state.listeningKeybind = null;
   const nextPanel = state.activePanel === name ? null : name;
@@ -4133,6 +4244,7 @@ function togglePanel(name) {
     if (el) el.classList.toggle('active', state.activePanel === btn.charAt(0).toLowerCase() + btn.slice(1));
   });
   updateBuildFloatBar();
+  if (typeof syncPanelBackdrop === 'function') syncPanelBackdrop();
 
   if (state.activePanel === 'base') { preloadBaseUiSprites(); renderBasePanel(); }
   if (state.activePanel === 'coop' && typeof SocialCoop !== 'undefined') SocialCoop.switchCoopTab(SocialCoop.activeCoopTab || 'room');
@@ -4267,15 +4379,37 @@ function refreshChestModalLocalization() {
   renderChestAndInventoryUI();
 }
 
+function syncPanelBackdrop() {
+  const bd = document.getElementById('panelBackdrop');
+  if (!bd) return;
+  const chestOpen = Boolean(document.getElementById('chestModal')?.classList.contains('open'));
+  const anyOpen = chestOpen || Boolean(state.activePanel && state.activePanel !== 'fishing');
+  bd.classList.toggle('open', anyOpen);
+}
+
+function closeActiveOverlayOnBackdrop() {
+  const chestEl = document.getElementById('chestModal');
+  if (chestEl && chestEl.classList.contains('open')) {
+    closeChestModal();
+  }
+  if (state.activePanel) {
+    togglePanel(null);
+  }
+  syncPanelBackdrop();
+}
+
 function openInventoryModal() {
+  if (state.activePanel) togglePanel(null);
   resetMovementInputs(); SoundEngine.playMenuOpen();
   state.activeChestUid = null; activeChestMeta = null;
   document.getElementById('btnTakeAllChest').style.display = 'none';
   refreshChestModalLocalization();
   document.getElementById('chestModal').classList.add('open');
+  syncPanelBackdrop();
 }
 
 function openChestModal(chestUid, storageObjOrTitle = null) {
+  if (state.activePanel) togglePanel(null);
   resetMovementInputs(); SoundEngine.playMenuOpen();
   state.activeChestUid = chestUid;
   activeChestMeta = (storageObjOrTitle && typeof storageObjOrTitle === 'object') ? storageObjOrTitle : null;
@@ -4283,9 +4417,14 @@ function openChestModal(chestUid, storageObjOrTitle = null) {
   document.getElementById('btnTakeAllChest').style.display = 'inline-flex';
   refreshChestModalLocalization();
   document.getElementById('chestModal').classList.add('open');
+  syncPanelBackdrop();
 }
 
-function closeChestModal() { SoundEngine.playClick(); document.getElementById('chestModal').classList.remove('open'); }
+function closeChestModal() {
+  SoundEngine.playClick();
+  document.getElementById('chestModal').classList.remove('open');
+  syncPanelBackdrop();
+}
 
 function renderChestAndInventoryUI() {
   document.getElementById('xpValText').textContent = state.xp;
@@ -4447,6 +4586,7 @@ function goToMineLevel(targetScene) {
     const cx = Math.floor(m.w / 2);
     player.x = cx * TILE_W;
     player.y = (m.h - 6.2) * TILE_H;
+    if (typeof preloadMineSprites === 'function') preloadMineSprites();
   }
   // Гарантированное восстановление миникарты при выходе из Шахты!
   syncSceneBodyClasses();
@@ -5526,8 +5666,9 @@ function setFenceDir(dir) {
 }
 function toggleFenceDir() { SoundEngine.playClick(); setFenceDir(state.fenceDir === 'v' ? 'h' : 'v'); }
 
-// Пункт 5 и 6: 7 слотов (только имеющиеся предметы!) + кнопка «🎒 Рюкзак»
+// Пункт 5 и 6 + V14: 7 слотов (строгий фильтр используемых в руках предметов!) + кнопка «🎒 Рюкзак»
 function renderHotbarUI() {
+  if (typeof sanitizeHotbarConfig === 'function') sanitizeHotbarConfig();
   const hb = document.getElementById('hotbarContainer');
   const cfg = state.hotbarConfig || DEFAULT_HOTBAR_7;
 
@@ -6079,13 +6220,13 @@ window.addEventListener('keydown', e => {
     if (state.buildModeActive) exitBuildMode();
     else { togglePanel(null); closeChestModal(); closeModal(); closeNameModal(); }
   }
-  else if (e.code === kb.inventory) {
+  else if (e.code === kb.inventory || e.code === 'KeyI' || e.code === 'KeyR') {
     const chModal = document.getElementById('chestModal');
     if (chModal && chModal.classList.contains('open')) closeChestModal();
     else openInventoryModal();
   }
   else if (e.code === kb.craft) togglePanel('craft');
-  else if (e.code === kb.build) {
+  else if (e.code === kb.build || e.code === 'KeyB' || e.code === 'KeyF') {
     if (state.activePanel === 'build' || state.buildModeActive) exitBuildMode();
     else openBuildCatalog();
   }

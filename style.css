@@ -2725,3 +2725,197 @@ body.in-mine .minimap-box {
 .hud-btn.coop-btn {
   position: relative;
 }
+
+/* =========================================================================
+   V14: ЕДИНЫЙ 2-КОЛОНОЧНЫЙ ВЕРХНИЙ HUD (ПК + ТЕЛЕФОН), DYNAMIC ISLAND, BACKDROP
+   ========================================================================= */
+.panel-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 6, 5, 0.54);
+  z-index: 39;
+  display: none;
+  cursor: pointer;
+}
+.panel-backdrop.open {
+  display: block;
+}
+.overlay-panel {
+  z-index: 42;
+}
+
+.hud-btn {
+  pointer-events: auto;
+}
+.personal-res-row {
+  pointer-events: auto;
+}
+
+/* Главный контейнер HUD: безопасные отступы на ПК и гарантированный минимум от Dynamic Island */
+.hud-layer {
+  padding: 12px 16px;
+}
+
+@media (max-width: 950px) and (orientation: landscape) {
+  .hud-layer {
+    padding-top: max(10px, env(safe-area-inset-top, 0px), var(--tg-safe-top, 0px));
+    padding-left: max(58px, env(safe-area-inset-left, 0px), var(--tg-safe-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px), var(--tg-safe-right, 0px));
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px), var(--tg-safe-bottom, 0px));
+  }
+}
+
+body.force-landscape .hud-layer {
+  padding-top: max(10px, env(safe-area-inset-left, 0px), var(--tg-safe-left, 0px));
+  padding-left: max(58px, env(safe-area-inset-top, 0px), var(--tg-safe-top, 0px));
+  padding-right: max(16px, env(safe-area-inset-bottom, 0px), var(--tg-safe-bottom, 0px));
+  padding-bottom: max(10px, env(safe-area-inset-right, 0px), var(--tg-safe-right, 0px));
+}
+
+@media (max-width: 950px) and (orientation: portrait) {
+  .hud-layer {
+    padding-top: max(12px, env(safe-area-inset-top, 0px), var(--tg-safe-top, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px), var(--tg-safe-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px), var(--tg-safe-right, 0px));
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px), var(--tg-safe-bottom, 0px));
+  }
+}
+
+/* Две независимые колонки верхнего HUD (одинаково на ПК и на телефоне) */
+.hud-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  width: 100%;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.hud-col-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 52%;
+  pointer-events: none;
+}
+
+.hud-col-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 48%;
+  pointer-events: none;
+}
+
+/* Правый верхний стек: 1. Квест · 2. Кнопки · 3. Миникарта в потоке */
+.hud-col-right .quest-box {
+  max-width: 440px;
+  font-size: 13px;
+  padding: 5px 10px;
+  align-self: flex-end;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hud-col-right .top-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  max-width: 560px;
+  pointer-events: auto;
+}
+
+.hud-col-right .minimap-box {
+  position: relative;
+  top: auto;
+  right: auto;
+  align-self: flex-end;
+  width: 150px;
+  height: 105px;
+  pointer-events: auto;
+}
+
+.hud-col-right .minimap-box.expanded {
+  width: 260px;
+  height: 190px;
+}
+
+/* Скрытие окна физических клавиш ПК на всех сенсорных и мобильных устройствах */
+body.is-mobile .pc-hotkey-hint,
+body.is-mobile .menu-keybinds-section {
+  display: none !important;
+}
+@media (pointer: coarse), (max-width: 950px) {
+  .pc-hotkey-hint,
+  .menu-keybinds-section {
+    display: none !important;
+  }
+}
+
+/* На ПК (>1024px, мышь/клавиатура): скрываем кнопки «Инвентарь» и «Строить» (открываются клавишами I/R и B/F) */
+body.is-desktop-pc .mobile-only-btn {
+  display: none !important;
+}
+@media (min-width: 1025px) and (pointer: fine) {
+  body:not(.is-mobile) .mobile-only-btn {
+    display: none !important;
+  }
+}
+
+/* Компактная адаптация двух колонок для мобильных экранов */
+@media (max-width: 950px), (max-height: 520px) {
+  .hud-top-row {
+    gap: 8px;
+  }
+  .hud-col-left {
+    max-width: 52%;
+    gap: 3px;
+  }
+  .hud-col-right {
+    max-width: 47%;
+    gap: 5px;
+  }
+  .hud-col-right .quest-box {
+    max-width: 340px;
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+  .hud-col-right .top-btn-row {
+    max-width: 380px;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  .hud-col-right .top-btn-row .hud-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+    height: auto;
+    min-height: 26px;
+    line-height: 1.15;
+  }
+  .hud-col-right .minimap-box {
+    width: 105px;
+    height: 72px;
+  }
+  .hud-col-right .minimap-box.expanded {
+    width: 210px;
+    height: 146px;
+  }
+  .inv-strip-btn {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+    height: auto !important;
+    min-height: 25px;
+  }
+}
+
+/* Внутри зданий скрываем лишний верхний HUD и миникарту */
+body.in-interior .hud-top-row {
+  display: none !important;
+}
