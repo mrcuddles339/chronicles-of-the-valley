@@ -197,9 +197,21 @@ const OnlineClient = {
     const hasLocal = Boolean(localStorage.getItem(localSaveKey));
     if (!hasLocal && srvPlayer.buildings && srvPlayer.buildings.length > 0) {
       const r = srvPlayer.resources || {};
-      ['gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups'].forEach(k => {
+      ['gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups', 'depth_relics'].forEach(k => {
         if (typeof r[k] === 'number') state[k] = r[k];
       });
+      if (Array.isArray(srvPlayer.fullState?.tilledTiles)) {
+        state.tilledTiles = [...srvPlayer.fullState.tilledTiles];
+        if (typeof scenes !== 'undefined' && scenes.world && scenes.world.ground) {
+          state.tilledTiles.forEach(k => {
+            const [tx, ty] = String(k).split(',').map(Number);
+            if (scenes.world.ground[ty] && (scenes.world.ground[ty][tx] === 0 || scenes.world.ground[ty][tx] === 11)) {
+              scenes.world.ground[ty][tx] = 3;
+            }
+          });
+          if (typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
+        }
+      }
       if (srvPlayer.xp) { state.xp = srvPlayer.xp; if (typeof syncPlayerLevel === 'function') syncPlayerLevel(); }
       if (srvPlayer.unitLevels) state.unitLevels = { ...state.unitLevels, ...srvPlayer.unitLevels };
       if (Array.isArray(srvPlayer.slots) && srvPlayer.slots.length > 0) state.baseSlots = srvPlayer.slots;
@@ -234,16 +246,33 @@ const OnlineClient = {
         devUser: ident?.mode === 'dev' ? (this.devUser || '') : '',
         devName: ident?.mode === 'dev' ? (this.devName || '') : ''
       },
-      transports: ['websocket', 'polling']
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 4500,
+      timeout: 15000
     });
 
     this.socket.on('connect', () => {
+      if (this.offlineDebounceTimer) {
+        clearTimeout(this.offlineDebounceTimer);
+        this.offlineDebounceTimer = null;
+      }
       this.connected = true;
+      this.isSoftOffline = false;
       this.updateOnlineBadge();
     });
 
     this.socket.on('disconnect', () => {
-      this.updateOnlineBadge();
+      // Debounce 3.5 сек перед переключением на "Офлайн", чтобы краткие просадки сети не мигали!
+      if (this.offlineDebounceTimer) clearTimeout(this.offlineDebounceTimer);
+      this.offlineDebounceTimer = setTimeout(() => {
+        if (!this.socket || !this.socket.connected) {
+          this.isSoftOffline = true;
+          this.updateOnlineBadge();
+        }
+      }, 3500);
     });
 
     this.socket.on('online_stats', data => {
@@ -254,21 +283,21 @@ const OnlineClient = {
       if (this.clanDetail && Array.isArray(this.clanDetail.members)) {
         const set = new Set(this.onlineUserIds);
         this.clanDetail.members.forEach(m => { m.is_online = set.has(m.user_id); });
-        if (state?.activePanel === 'clan') this.renderOnlineClanPanel();
+        if (state?.activePanel === 'clan' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'clan')) this.renderOnlineClanPanel();
       }
     });
 
     this.socket.on('clan:updated', detail => {
       this.clanDetail = detail;
       if (this.profile && detail?.clan) this.profile.clanId = detail.clan.id;
-      if (state?.activePanel === 'clan') this.renderOnlineClanPanel();
+      if (state?.activePanel === 'clan' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'clan')) this.renderOnlineClanPanel();
     });
 
     this.socket.on('clan:gift:dropped', gift => {
       if (typeof addFloatingText === 'function' && gift) {
         addFloatingText(player.x, player.y - 58, t('online.clan_gift_from', { name: gift.sender_name, got: 0, max: gift.max_claims }), '#fde047');
       }
-      if (state?.activePanel === 'clan') this.renderOnlineClanPanel();
+      if (state?.activePanel === 'clan' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'clan')) this.renderOnlineClanPanel();
     });
 
     this.socket.on('clan:chat:message', msg => {
@@ -278,7 +307,7 @@ const OnlineClient = {
         this.clanDetail.messages.push(msg);
         if (this.clanDetail.messages.length > 50) this.clanDetail.messages.shift();
       }
-      if (state?.activePanel === 'clan') {
+      if (state?.activePanel === 'clan' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'clan')) {
         this.renderOnlineClanPanel();
         const log = document.getElementById('clanChatLog');
         if (log) log.scrollTop = log.scrollHeight;
@@ -290,7 +319,7 @@ const OnlineClient = {
     this.socket.on('clan:help:updated', payload => {
       if (this.clanDetail && payload?.helps) {
         this.clanDetail.helps = payload.helps;
-        if (state?.activePanel === 'clan') this.renderOnlineClanPanel();
+        if (state?.activePanel === 'clan' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'clan')) this.renderOnlineClanPanel();
       }
       if (payload?.fromName && payload.fromName !== state?.playerName && typeof addFloatingText === 'function') {
         addFloatingText(player.x, player.y - 54, t('online.help_toast_req', { name: payload.fromName, bld: payload.buildingName }), '#fde047');
@@ -324,7 +353,7 @@ const OnlineClient = {
       };
       const myEntry = (this.boss.topPlayers || []).find(p => p.user_id === this.auth?.userId);
       if (myEntry) this.boss.myDamage = myEntry.damage;
-      if (state?.activePanel === 'boss') this.renderWorldBossPanel();
+      if (state?.activePanel === 'boss' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'boss')) this.renderWorldBossPanel();
     });
 
     this.socket.on('stars:purchased', payload => {
@@ -340,13 +369,13 @@ const OnlineClient = {
       if (typeof addFloatingText === 'function') {
         addFloatingText(player.x, player.y - 58, t('online.pvp_attacked_toast', { name: ev.attackerName, stars: ev.stars }), '#fca5a5');
       }
-      if (state?.activePanel === 'pvp') this.refreshPvpData();
+      if (state?.activePanel === 'pvp' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'pvp')) this.refreshPvpData();
     });
 
     this.socket.on('citadel:update', data => {
       if (typeof EndgameSystem !== 'undefined' && data) {
         EndgameSystem.citadel = { ...(EndgameSystem.citadel || {}), ...data };
-        if (state?.activePanel === 'citadel') EndgameSystem.renderCitadelPanel();
+        if (state?.activePanel === 'citadel' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'citadel')) EndgameSystem.renderCitadelPanel();
       }
     });
   },
@@ -355,7 +384,8 @@ const OnlineClient = {
     const el = document.getElementById('onlineStatusBadge');
     const txt = document.getElementById('onlineStatusText');
     if (!el) return;
-    if (this.connected) {
+    const isOnline = this.connected && !this.isSoftOffline;
+    if (isOnline) {
       el.className = 'loc-chip online-chip online clickable';
       const label = t('hud.online_count', { n: Math.max(1, this.onlineCount || 1) });
       if (txt) txt.textContent = label;
@@ -425,8 +455,10 @@ const OnlineClient = {
         provisions: Math.floor(state.provisions || 0),
         parts: Math.floor(state.parts || 0),
         blueprints: Math.floor(state.blueprints || 0),
-        speedups: Math.floor(state.speedups || 0)
+        speedups: Math.floor(state.speedups || 0),
+        depth_relics: Math.floor(state.depth_relics || 0)
       },
+      tilledTiles: Array.isArray(state.tilledTiles) ? state.tilledTiles.slice(0, 600) : [],
       buildings: (typeof scenes !== 'undefined' && scenes.world) ? scenes.world.buildings : [],
       slots: state.baseSlots || [],
       army: (state.cityGuards || []).map(g => ({

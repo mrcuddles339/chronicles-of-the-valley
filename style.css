@@ -2694,3 +2694,34 @@ body.in-mine .minimap-box {
     min-width: 33px;
   }
 }
+
+/* =========================================================================
+   V13: СТРОКА ЛИЧНЫХ РЕСУРСОВ + КНОПКА «ИНВЕНТАРЬ» И ОБЪЕДИНЁННЫЕ КНОПКИ HUD
+   ========================================================================= */
+.personal-res-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.inv-strip-btn {
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(146, 64, 14, 0.92)) !important;
+  border-color: rgba(251, 191, 36, 0.78) !important;
+  color: #fef3c7 !important;
+  padding: 4px 9px !important;
+  font-size: 11px !important;
+  flex-shrink: 0;
+}
+.hud-btn.rewards-btn {
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.94), rgba(133, 77, 14, 0.94));
+  border-color: rgba(250, 204, 21, 0.75);
+  color: #fef9c3;
+}
+.hud-btn.social-btn {
+  background: linear-gradient(135deg, rgba(29, 78, 216, 0.92), rgba(30, 64, 175, 0.92));
+  border-color: rgba(96, 165, 250, 0.75);
+  color: #dbeafe;
+}
+.hud-btn.coop-btn {
+  position: relative;
+}

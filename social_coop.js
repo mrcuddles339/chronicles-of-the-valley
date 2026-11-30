@@ -16,10 +16,24 @@ const SocialCoop = {
   mapSyncInterval: null,
 
   // === FRIENDS & DM STATE ===
+  activeCoopTab: 'room', // 'room' | 'friends'
   friendsData: null,
   activeDmFriendId: null,
   activeDmFriendName: '',
   dmMessages: [],
+
+  switchCoopTab(tab = 'room') {
+    this.activeCoopTab = tab === 'friends' ? 'friends' : 'room';
+    document.querySelectorAll('#coopPanel .coop-hub-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === this.activeCoopTab);
+    });
+    if (this.activeCoopTab === 'friends') {
+      this.refreshFriends();
+      this.renderFriendsPanel('coopPanelBody');
+    } else {
+      this.renderCoopPanel();
+    }
+  },
 
   bindSocketEvents(socket) {
     if (!socket || socket.__socialCoopBound) return;
@@ -161,7 +175,8 @@ const SocialCoop = {
       if (!msg) return;
       const myId = OnlineClient?.auth?.userId;
       const otherId = msg.sender_id === myId ? msg.receiver_id : msg.sender_id;
-      if (state?.activePanel === 'friends' && this.activeDmFriendId === otherId) {
+      const isFriendsOpen = state?.activePanel === 'friends' || (state?.activePanel === 'coop' && this.activeCoopTab === 'friends');
+      if (isFriendsOpen && this.activeDmFriendId === otherId) {
         if (!this.dmMessages.some(m => m.id === msg.id)) {
           this.dmMessages.push(msg);
           this.renderFriendsPanel();
@@ -236,6 +251,8 @@ const SocialCoop = {
         generateMineFloor('mine1', 1, hostSeed);
         generateMineFloor('mine2', 2, hostSeed);
         generateMineFloor('mine3', 3, hostSeed);
+        generateMineFloor('mine4', 4, hostSeed);
+        generateMineFloor('mine5', 5, hostSeed);
       }
     }
     if (Array.isArray(snap.buildings)) scenes.world.buildings = snap.buildings.map(b => ({ ...b }));
@@ -345,7 +362,9 @@ const SocialCoop = {
           mineFloors: {
             mine1: scenes.mine1,
             mine2: scenes.mine2,
-            mine3: scenes.mine3
+            mine3: scenes.mine3,
+            mine4: scenes.mine4,
+            mine5: scenes.mine5
           },
           px: player.x,
           py: player.y
@@ -492,6 +511,10 @@ const SocialCoop = {
   },
 
   renderCoopPanel() {
+    if (this.activeCoopTab === 'friends') {
+      this.renderFriendsPanel('coopPanelBody');
+      return;
+    }
     const box = document.getElementById('coopPanelBody');
     if (!box) return;
     if (this.roomCode) {
@@ -540,15 +563,16 @@ const SocialCoop = {
   // ДРУЗЬЯ ПО #ID, ЛИЧНЫЕ СООБЩЕНИЯ (СМС) И ПОДАРКИ
   // =========================================================================
   async refreshFriends() {
+    const isFriendsOpen = state?.activePanel === 'friends' || (state?.activePanel === 'coop' && this.activeCoopTab === 'friends');
     if (!OnlineClient?.connected) {
-      if (state?.activePanel === 'friends') this.renderFriendsPanel();
+      if (isFriendsOpen) this.renderFriendsPanel();
       return;
     }
     const r = await OnlineClient.api('/api/friends');
     if (r?.ok && r.data?.data) {
       this.friendsData = r.data.data;
       this.updateUnreadBadges();
-      if (state?.activePanel === 'friends') this.renderFriendsPanel();
+      if (isFriendsOpen) this.renderFriendsPanel();
     }
   },
 
@@ -556,13 +580,17 @@ const SocialCoop = {
     const unread = (this.friendsData?.totalUnread || 0)
       + (this.friendsData?.incomingRequests?.length || 0)
       + (this.friendsData?.pendingGifts?.length || 0);
-    const badge = document.getElementById('menuFriendsBadge');
-    if (badge) {
-      badge.style.display = unread > 0 ? 'inline-flex' : 'none';
-      badge.textContent = String(unread);
-    }
-    const menuDot = document.getElementById('btnMenuUnreadDot');
-    if (menuDot) menuDot.style.display = unread > 0 ? 'inline-block' : 'none';
+    ['menuFriendsBadge', 'coopFriendsBadge'].forEach(id => {
+      const badge = document.getElementById(id);
+      if (badge) {
+        badge.style.display = unread > 0 ? 'inline-flex' : 'none';
+        badge.textContent = String(unread);
+      }
+    });
+    ['btnMenuUnreadDot', 'btnCoopUnreadDot'].forEach(id => {
+      const dot = document.getElementById(id);
+      if (dot) dot.style.display = unread > 0 ? 'inline-block' : 'none';
+    });
   },
 
   copyMyPublicId() {
@@ -663,8 +691,9 @@ const SocialCoop = {
     this.renderFriendsPanel();
   },
 
-  renderFriendsPanel() {
-    const box = document.getElementById('friendsPanelBody');
+  renderFriendsPanel(targetId = null) {
+    const useId = targetId || (state?.activePanel === 'coop' ? 'coopPanelBody' : 'friendsPanelBody');
+    const box = document.getElementById(useId) || document.getElementById('coopPanelBody') || document.getElementById('friendsPanelBody');
     if (!box) return;
     if (!OnlineClient?.connected) {
       box.innerHTML = `<div class="tribes-hint">${t('online.need_server')}</div>`;

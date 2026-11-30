@@ -659,6 +659,7 @@ const ICON_ALIASES = {
   blueprints: 'blueprint_icon',
   energy_crystals: 'energy_crystal_icon',
   valley_blueprints: 'valley_blueprint_icon',
+  depth_relics: 'relic_mine',
   speedup_5m: 'speedup_5m_icon',
   speedup_15m: 'speedup_15m_icon',
   speedup_1h: 'speedup_1h_icon',
@@ -711,7 +712,7 @@ const ICON_ALIASES = {
 const RESOURCE_NAMES = {
   wood: 'Дерево', stone: 'Камень', coal: 'Уголь', iron: 'Руда', steel: 'Сталь',
   parts: 'Детали', provisions: 'Провизия', speedups: 'Ускорители', blueprints: 'Чертежи', gold: 'Золото',
-  energy_crystals: 'Кристаллы энергии', valley_blueprints: 'Чертежи Долины',
+  energy_crystals: 'Кристаллы энергии', valley_blueprints: 'Чертежи Долины', depth_relics: 'Реликвии глубин',
   speedup_5m: 'Ускоритель -5м', speedup_15m: 'Ускоритель -15м', speedup_1h: 'Ускоритель -1ч', speedup_4h: 'Ускоритель -4ч',
   obsidian: 'Обсидиан', diamond: 'Алмаз', ruby: 'Рубин', mithril: 'Мифрил',
   dirt: 'Земля', sand: 'Песок', seeds: 'Семена пшеницы',
@@ -1116,6 +1117,7 @@ const STORABLE_KEYS = [
   { key: 'blueprints', name: 'Чертежи', ico: 'blueprints' },
   { key: 'energy_crystals', name: 'Кристаллы энергии', ico: 'energy_crystals' },
   { key: 'valley_blueprints', name: 'Чертежи Долины', ico: 'valley_blueprints' },
+  { key: 'depth_relics', name: 'Реликвии глубин', ico: 'depth_relics' },
   { key: 'speedups', name: 'Ускорители', ico: 'speedups' },
   { key: 'obsidian', name: 'Обсидиан', ico: 'obsidian' },
   { key: 'diamond', name: 'Алмаз', ico: 'diamond' },
@@ -1365,6 +1367,13 @@ const BUILDINGS_CATALOG = {
     w: 3, h: 2, hasInterior: false, minFurnaceLv: 1,
     cost: { wood: 26, stone: 18, gold: 40 },
     desc: 'Открывает доступ к Бирже Рабочих и контрактам автономной добычи. Взаимодействие только рядом со зданием.'
+  },
+  clan_hall: {
+    id: 'clan_hall', name: 'Клан', sprite: 'citadel_fortress',
+    sprites: ['citadel_fortress', 'citadel_fortress', 'citadel_fortress'],
+    w: 3, h: 3, survivalBase: true, hasInterior: false, hiddenInBuild: true, maxLevel: 10, minFurnaceLv: 1,
+    cost: { wood: 30, stone: 24, iron: 10 },
+    desc: 'Штаб Клана: управление кланом, PvP-рейды, Мировой Босс и Битва за Цитадель.'
   },
   tech_archive: {
     id: 'tech_archive', name: 'Архив Технологий', sprite: 'tech_archive_building',
@@ -2041,7 +2050,7 @@ function createDefaultState() {
     raidWaveNum: 0,
     activeRaidEnemies: [],
     activeExpedition: null,
-    obsidian: 0, diamond: 0, ruby: 0, mithril: 0,
+    obsidian: 0, diamond: 0, ruby: 0, mithril: 0, depth_relics: 0,
     seeds: 0,
     seed_wheat: 6, seed_carrot: 3, seed_pumpkin: 0, seed_strawberry: 0,
     seed_berry: 2, seed_oak: 2, seed_pine: 0, seed_winter_pine: 0, seed_palm: 0,
@@ -2085,12 +2094,15 @@ function createDefaultState() {
     chestStorage: { b_loot_storage: {}, house_main_chest: {} },
 
     weather: 'sunny', weatherTimer: 0, thunderTimer: 0, raidTimer: 0,
+    dayTimeSec: 180,
+    tilledTiles: [],
+    worldRespawnQueue: [],
     activeBuffs: { speedUntil: 0, shieldUntil: 0, miningUntil: 0 },
     activeJobs: [], activeTreasures: [], cargoTrains: [],
-    placedTorches: { world: [], mine1: [], mine2: [], mine3: [], interior: [] },
+    placedTorches: { world: [], mine1: [], mine2: [], mine3: [], mine4: [], mine5: [], interior: [] },
     crops: [], lilyPads: [], birds: [], animals: [],
     tribes: [], tribeUnits: [], cityGuards: [],
-    mineMonsters: { mine1: [], mine2: [], mine3: [] },
+    mineMonsters: { mine1: [], mine2: [], mine3: [], mine4: [], mine5: [] },
     projectiles: [], floatingTexts: [], exploredFog: {},
 
     relics: { relic_ice: false, relic_jungle: false, relic_desert: false, relic_mine: false },
@@ -2432,6 +2444,27 @@ function loadGameProgress(showToast = false) {
     if (typeof scenes !== 'undefined' && scenes.world) {
       if (Array.isArray(data.worldBuildings) && data.worldBuildings.length > 0) scenes.world.buildings = data.worldBuildings;
       if (data.worldRails) scenes.world.rails = data.worldRails;
+      // Гарантируем наличие ключевых интерактивных зданий (Клан, Архив, Дом Героя) даже в старых сейвах
+      if (!scenes.world.buildings.some(b => b.type === 'clan_hall')) {
+        scenes.world.buildings.push({ uid: 'b_clan_hall', type: 'clan_hall', level: 1, isPlayerOwned: true, tx: 203, ty: 142, w: 3, h: 3, label: 'Клан' });
+      }
+      if (!scenes.world.buildings.some(b => b.type === 'tech_archive')) {
+        scenes.world.buildings.push({ uid: 'b_tech_archive', type: 'tech_archive', level: 1, isPlayerOwned: true, tx: 215, ty: 142, w: 3, h: 3, label: 'Архив Технологий' });
+      }
+      if (!scenes.world.buildings.some(b => b.type === 'house')) {
+        scenes.world.buildings.push({ uid: 'b_hero_house', type: 'house', level: 1, isPlayerOwned: true, tx: 198, ty: 152, w: 3, h: 3, label: 'Дом Героя' });
+      }
+      // Восстанавливаем вспаханные грядки (tilledTiles) и гарантируем пашню под всеми культурами!
+      if (!Array.isArray(state.tilledTiles)) state.tilledTiles = [];
+      const tilledSet = new Set(state.tilledTiles);
+      (state.crops || []).forEach(c => { tilledSet.add(`${c.tx},${c.ty}`); });
+      state.tilledTiles = Array.from(tilledSet);
+      state.tilledTiles.forEach(k => {
+        const [gx, gy] = String(k).split(',').map(Number);
+        if (scenes.world.ground[gy] && scenes.world.ground[gy][gx] !== undefined) {
+          scenes.world.ground[gy][gx] = 3;
+        }
+      });
     }
     if (showToast && typeof addFloatingText === 'function') {
       SoundEngine.playClick();

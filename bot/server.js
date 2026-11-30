@@ -709,8 +709,8 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
-  pingTimeout: 25000,
-  pingInterval: 20000
+  pingInterval: 10000,
+  pingTimeout: 20000
 });
 
 // Map<userId, Set<socketId>> — несколько вкладок одного игрока = 1 онлайн!
@@ -1265,7 +1265,10 @@ app.post('/api/state/sync', requireAuth, (req, res) => {
     armored_car: Math.max(1, Math.min(5, Number(ulRaw.armored_car || 1)))
   };
 
-  const fullState = body.fullState && typeof body.fullState === 'object' ? body.fullState : safeJsonParse(row.full_state_json, {});
+  const fullState = body.fullState && typeof body.fullState === 'object' ? { ...body.fullState } : safeJsonParse(row.full_state_json, {});
+  if (Array.isArray(body.tilledTiles)) {
+    fullState.tilledTiles = body.tilledTiles.slice(0, 600).filter(s => typeof s === 'string' && /^\d+,\d+$/.test(s));
+  }
 
   db.prepare(`
     UPDATE players SET

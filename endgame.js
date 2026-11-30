@@ -249,12 +249,12 @@ const EndgameSystem = {
     return Math.max(1, parseInt(state.scene.slice(4), 10) || 1);
   },
 
-  // Стартово доступно строго 3 этажа Шахты; углубление ниже 3-го этажа открывается прокачкой Бура (Ур.3+) и Технологии Инженерии (Ур.3+)!
+  // Полноценная 5-уровневая Шахта открыта сразу (Этажи 1–5); глубины 6+ открываются прокачкой Бура и Инженерии!
   getUnlockedMaxMineFloor() {
     const pickLv = Math.max(1, Number(state?.pickTier || 1));
     const engLv = Math.max(0, Number(state?.techLevels?.engineering || 0));
-    if (pickLv < 3 || engLv < 3) return 3;
-    return Math.min(500, 3 + (engLv - 2) * 2 + Math.max(0, pickLv - 3) * 2);
+    if (pickLv < 3 || engLv < 3) return 5;
+    return Math.min(500, 5 + (engLv - 2) * 2 + Math.max(0, pickLv - 3) * 2);
   },
 
   syncDrillEnergy() {

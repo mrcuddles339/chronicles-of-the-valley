@@ -7,6 +7,8 @@ const scenes = {
   mine1: { w: 76, h: 56, ground: [], buildings: [], resources: [], npcs: [], ravines: {}, rails: {} },
   mine2: { w: 76, h: 56, ground: [], buildings: [], resources: [], npcs: [], ravines: {}, rails: {} },
   mine3: { w: 76, h: 56, ground: [], buildings: [], resources: [], npcs: [], ravines: {}, rails: {} },
+  mine4: { w: 76, h: 56, ground: [], buildings: [], resources: [], npcs: [], ravines: {}, rails: {} },
+  mine5: { w: 76, h: 56, ground: [], buildings: [], resources: [], npcs: [], ravines: {}, rails: {} },
   interior: { w: 16, h: 12, ground: [], buildings: [], resources: [], npcs: [], ravines: {}, rails: {} }
 };
 
@@ -304,17 +306,19 @@ function generateWorldScene(explicitSeed = null) {
     w.ground.push(row);
   }
 
-  // 2) Реки (обходят Пустыню и Пирамиду)
+  // 2) Реки (обходят Пустыню и Пирамиду; в зимнем биоме вода ЗАМЕРЗАЕТ в проходимый лёд = 7!)
   for (let y = 10; y < w.h - 16; y++) {
     const rxEast = Math.round(264 + Math.sin(y * 0.04) * 7);
     const rxWest = Math.round(148 + Math.cos(y * 0.038) * 7);
+    const isWinterRow = y < 86;
+    const waterTile = isWinterRow ? 7 : 2;
     if (y < 200) {
       for (let dx = -2; dx <= 2; dx++) {
-        if (rxEast + dx > 18 && rxEast + dx < w.w - 18) w.ground[y][rxEast + dx] = 2;
+        if (rxEast + dx > 18 && rxEast + dx < w.w - 18) w.ground[y][rxEast + dx] = waterTile;
       }
     }
     for (let dx = -2; dx <= 1; dx++) {
-      if (rxWest + dx > 18 && rxWest + dx < w.w - 18) w.ground[y][rxWest + dx] = 2;
+      if (rxWest + dx > 18 && rxWest + dx < w.w - 18) w.ground[y][rxWest + dx] = waterTile;
     }
   }
 
@@ -334,11 +338,14 @@ function generateWorldScene(explicitSeed = null) {
   fillGroundRect(w, 194, 149, 227, 150, 1); // Дорога Запад-Восток
   fillGroundRect(w, 210, 138, 210, 161, 1); // Дорога Север-Юг
 
-  // Строго 3 стартовые постройки: Центральная Печь (ур. 1), Шахта (ур. 1) и Магазин (ур. 1)
+  // Ключевые стартовые постройки базы: Печь, Шахта, Магазин, Клан (Клан/PvP/Босс/Цитадель), Архив и Дом Героя (Питомцы)
   w.buildings.push(
     { uid: 'b_central_furnace', type: 'central_furnace', level: 1, isPlayerOwned: true, tx: 209, ty: 148, w: 3, h: 3, label: 'Центральная Печь' },
     { uid: 'b_base_mine', type: 'base_mine', level: 1, isPlayerOwned: true, tx: 215, ty: 147, w: 3, h: 2, label: 'Шахта Базы' },
-    { uid: 'b_base_shop', type: 'base_shop', level: 1, isPlayerOwned: true, tx: 203, ty: 147, w: 3, h: 3, label: 'Торговая Лавка' }
+    { uid: 'b_base_shop', type: 'base_shop', level: 1, isPlayerOwned: true, tx: 203, ty: 147, w: 3, h: 3, label: 'Торговая Лавка' },
+    { uid: 'b_clan_hall', type: 'clan_hall', level: 1, isPlayerOwned: true, tx: 203, ty: 142, w: 3, h: 3, label: 'Клан' },
+    { uid: 'b_tech_archive', type: 'tech_archive', level: 1, isPlayerOwned: true, tx: 215, ty: 142, w: 3, h: 3, label: 'Архив Технологий' },
+    { uid: 'b_hero_house', type: 'house', level: 1, isPlayerOwned: true, tx: 198, ty: 152, w: 3, h: 3, label: 'Дом Героя' }
   );
 
   // Размеченные строительные площадки вокруг базы (расчищаются за ресурсы, открываются по уровню Печи)
@@ -435,11 +442,11 @@ function generateWorldScene(explicitSeed = null) {
     return w.buildings.some(b => tx >= b.tx - 2 && tx <= b.tx + b.w + 1 && ty >= b.ty - 2 && ty <= b.ty + b.h + 1);
   };
 
-  for (let i = 0; i < 1550; i++) {
+  for (let i = 0; i < 2450; i++) {
     const tx = 18 + Math.floor(rng() * (w.w - 36));
     const ty = 10 + Math.floor(rng() * (w.h - 24));
     const g = w.ground[ty][tx];
-    if (g === 2 || g === 12 || g === 14 || g === 1) continue;
+    if (g === 2 || g === 7 || g === 12 || g === 14 || g === 1) continue;
     if (isAreaOccupied(tx, ty)) continue;
     if (w.resources.some(r => Math.abs(r.tx - tx) < 2 && Math.abs(r.ty - ty) < 2)) continue;
 
@@ -513,9 +520,9 @@ function spawnMineFloorMonsters(levelNum) {
   const mW = 76, mH = 56;
   const list = [];
   const monCount = Math.min(18, 6 + Math.floor(levelNum * 1.4));
-  // СТРОГО БЕЗ СКОРПИОНОВ В ШАХТЕ! Этажи 1–3: Пещерные пауки; с 3-го этажа: тяжёлые Каменные Големы!
+  // 5-уровневая Шахта: Эт.1–2 Пауки; Эт.3 Пауки + редкие Каменные Големы; Эт.4–5 Големы + Подземный Босс!
   for (let i = 0; i < monCount; i++) {
-    const isGolem = levelNum >= 3 && (i < Math.min(6, Math.floor(levelNum / 2) + 1));
+    const isGolem = levelNum === 3 ? (i < 2) : (levelNum >= 4 && i < Math.min(7, levelNum + 1));
     const kind = isGolem ? 'stone_golem' : 'cave_spider';
     const scale = 1 + (levelNum - 1) * 0.18;
     const hp = Math.round((isGolem ? 145 : 32) * scale);
@@ -531,9 +538,9 @@ function spawnMineFloorMonsters(levelNum) {
       moveTimer: 50
     });
   }
-  // Каждый 5-й и 10-й этаж — Подземный Босс-Мародёр!
-  if (levelNum % 5 === 0) {
-    const bossHp = Math.round(280 * (1 + (levelNum / 5 - 1) * 0.45));
+  // 4-й и 5-й уровни (и далее каждый 5-й) — Подземный Босс (mine_boss_marauder)!
+  if (levelNum >= 4 && (levelNum <= 5 || levelNum % 5 === 0)) {
+    const bossHp = Math.round(280 * (1 + (levelNum - 4) * 0.35));
     list.push({
       uid: `mon_m${levelNum}_boss`,
       kind: 'mine_boss_marauder',
@@ -653,10 +660,15 @@ function generateMineFloor(floorKey, levelNum, explicitSeed = null) {
     }
   }
 
+  // 5-уровневая таблица руд Шахты:
+  // Эт.1: Камень + Уголь | Эт.2: Железо + Золото + Камень | Эт.3: Алмазы + Мифрил + Обсидиан + Камень
+  // Эт.4: Рубины + Мифрил + Камень | Эт.5: Реликвии глубин (depth_relic_node) + Рубины + Камень
   let pool;
-  if (levelNum === 1) pool = ['mine_rock_pile', 'rock', 'coal_rock', 'coal_rock', 'iron_rock'];
-  else if (levelNum === 2) pool = ['mine_rock_pile', 'iron_rock', 'coal_rock', 'gold_rock', 'obsidian_rock', 'mine_crystal_vein'];
-  else pool = ['mine_rock_pile', 'diamond_rock', 'ruby_rock', 'mithril_rock', 'obsidian_rock', 'mine_crystal_vein', 'mine_crystal_vein'];
+  if (levelNum === 1) pool = ['rock', 'rock', 'mine_rock_pile', 'coal_rock', 'coal_rock', 'coal_rock'];
+  else if (levelNum === 2) pool = ['rock', 'mine_rock_pile', 'iron_rock', 'iron_rock', 'gold_rock', 'gold_rock'];
+  else if (levelNum === 3) pool = ['rock', 'diamond_rock', 'diamond_rock', 'mithril_rock', 'obsidian_rock', 'mine_crystal_vein'];
+  else if (levelNum === 4) pool = ['rock', 'ruby_rock', 'ruby_rock', 'mithril_rock', 'mithril_rock', 'mine_crystal_vein'];
+  else pool = ['rock', 'ruby_rock', 'ruby_rock', 'depth_relic_node', 'depth_relic_node', 'mine_crystal_vein'];
 
   const isNearMineBuilding = (tx, ty) =>
     m.buildings.some(b => tx >= b.tx - 1 && tx <= b.tx + b.w && ty >= b.ty - 1 && ty <= b.ty + b.h);
@@ -714,6 +726,8 @@ function initAllScenes() {
   generateMineFloor('mine1', 1);
   generateMineFloor('mine2', 2);
   generateMineFloor('mine3', 3);
+  generateMineFloor('mine4', 4);
+  generateMineFloor('mine5', 5);
   buildInteriorRoom('house');
 }
 

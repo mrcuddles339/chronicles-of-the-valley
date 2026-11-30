@@ -388,8 +388,20 @@ function buildTerrainChunk(cur, cx, cy) {
             octx.fillStyle = 'rgba(12, 46, 18, 0.34)';
             octx.fillRect(gx, gy, TILE_W + 1, TILE_H + 1);
           } else if (g === 7) {
-            octx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+            // Замёрзшая вода / лёд в зимнем биоме: глянцевый ледяной блеск + трещинки, проходимо пешком!
+            octx.fillStyle = 'rgba(125, 211, 252, 0.36)';
             octx.fillRect(gx, gy, TILE_W + 1, TILE_H + 1);
+            octx.fillStyle = 'rgba(224, 242, 254, 0.28)';
+            octx.fillRect(gx + 5, gy + 5, TILE_W * 0.44, 4);
+            if (((x * 13 + y * 29) & 3) === 0) {
+              octx.strokeStyle = 'rgba(240, 249, 255, 0.52)';
+              octx.lineWidth = 1.2;
+              octx.beginPath();
+              octx.moveTo(gx + 6, gy + 12);
+              octx.lineTo(gx + TILE_W * 0.55, gy + TILE_H * 0.46);
+              octx.lineTo(gx + TILE_W - 7, gy + TILE_H - 10);
+              octx.stroke();
+            }
           } else if (g === 14) {
             octx.fillStyle = 'rgba(6, 36, 72, 0.48)';
             octx.fillRect(gx, gy, TILE_W + 1, TILE_H + 1);
@@ -574,6 +586,80 @@ function drawContactShadow(cx, cy, rx, ry, alpha = 0.24) {
   ctx.restore();
 }
 
+// =========================================================================
+// 3A. 3 ВРЕМЕНИ СУТОК (УТРО/ДЕНЬ 10м · ВЕЧЕР 4м · НОЧЬ 6м) И ДИНАМИЧЕСКИЕ ТЕНИ
+// =========================================================================
+const DAY_CYCLE_SEC = 1200; // 20 минут полный цикл
+
+function getDayPhaseInfo() {
+  const sec = (((state?.dayTimeSec ?? 180) % DAY_CYCLE_SEC) + DAY_CYCLE_SEC) % DAY_CYCLE_SEC;
+  if (sec < 600) {
+    // Утро и День (0..600 сек): яркий свет, солнце движется с востока на запад
+    const p = sec / 600;
+    const sunX = (p - 0.5) * 2; // -1 (утро) -> 0 (полдень) -> +1 (после обеда)
+    const lenFactor = 0.55 + Math.abs(sunX) * 0.85;
+    return {
+      phase: 'day',
+      progress: p,
+      shadowDx: sunX * 1.15,
+      shadowDy: 0.34 + (1 - Math.abs(sunX)) * 0.18,
+      shadowLen: lenFactor,
+      shadowAlpha: 0.22,
+      duskAlpha: 0,
+      nightAlpha: 0
+    };
+  }
+  if (sec < 840) {
+    // Вечер (600..840 сек): тёплый сумеречный фильтр, вытянутые тени
+    const p = (sec - 600) / 240;
+    return {
+      phase: 'evening',
+      progress: p,
+      shadowDx: 1.15 + p * 0.85,
+      shadowDy: 0.42 + p * 0.16,
+      shadowLen: 1.35 + p * 0.45,
+      shadowAlpha: Math.max(0.05, 0.22 * (1 - p * 0.65)),
+      duskAlpha: 0.16 + Math.sin(p * Math.PI) * 0.22,
+      nightAlpha: p * 0.46
+    };
+  }
+  // Ночь (840..1200 сек): очень тёмная (почти как 3-й уровень Шахты), нужен факел!
+  const p = (sec - 840) / 360;
+  let nightAlpha = 0.92;
+  if (p < 0.12) nightAlpha = 0.46 + (p / 0.12) * 0.46;
+  else if (p > 0.86) nightAlpha = 0.92 * (1 - (p - 0.86) / 0.14);
+  const dawnWarm = p > 0.84 ? ((p - 0.84) / 0.16) * 0.18 : 0;
+  return {
+    phase: 'night',
+    progress: p,
+    shadowDx: -1.2,
+    shadowDy: 0.36,
+    shadowLen: 1.2,
+    shadowAlpha: 0,
+    duskAlpha: dawnWarm,
+    nightAlpha: Math.max(0, Math.min(0.94, nightAlpha))
+  };
+}
+
+function drawDynamicShadow(anchorX, anchorY, baseRx, heightPx) {
+  if (state.scene !== 'world') return;
+  const info = getDayPhaseInfo();
+  if (info.shadowAlpha <= 0.02) return;
+  const offX = info.shadowDx * heightPx * 0.38;
+  const offY = info.shadowDy * heightPx * 0.14;
+  const rx = Math.max(8, baseRx * (0.78 + info.shadowLen * 0.35));
+  const ry = Math.max(4, baseRx * 0.36);
+  const rot = Math.atan2(offY, offX || 0.01) * 0.25;
+  ctx.save();
+  ctx.translate(Math.round(anchorX + offX), Math.round(anchorY + offY));
+  ctx.rotate(rot);
+  ctx.fillStyle = `rgba(12, 16, 14, ${info.shadowAlpha.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawNeatTag(cx, cy, mainText, subText = '', accentColor = '#fde68a') {
   if (!mainText) return;
   ctx.save();
@@ -706,6 +792,9 @@ function drawBuildingSprite(b, isGhost, interiorScale = null) {
   }
 
   const spriteToDraw = info.survivalBase ? getBaseBuildingSprite(b) : info.sprite;
+  if (!isGhost && !interiorScale && !info.isTrap && !info.isFloor) {
+    drawDynamicShadow(cx, bottomY + 2, drawWidth * 0.44, Math.max(46, drawWidth * 0.65));
+  }
   if (!drawSpriteAnchored(spriteToDraw, cx, bottomY + yOffset, drawWidth)) {
     ctx.fillStyle = '#78350f';
     ctx.fillRect(cx - drawWidth / 2, bottomY - drawWidth * 0.7, drawWidth, drawWidth * 0.7);
@@ -1013,7 +1102,22 @@ function drawResourceSprite(r) {
   else if (r.type === 'mithril_rock') spriteName = 'mithril_ore';
   else if (r.type === 'mine_rock_pile') { spriteName = 'mine_rock_pile'; width = TILE_W * 1.25; }
   else if (r.type === 'mine_crystal_vein') { spriteName = 'mine_crystal_vein'; width = TILE_W * 1.25; }
+  else if (r.type === 'depth_relic_node') { spriteName = 'relic_mine'; width = TILE_W * 1.12; }
 
+  if (state.scene === 'world') {
+    const isTree = ['oak', 'pine', 'snow_pine', 'jungle_tree'].includes(r.type);
+    drawDynamicShadow(cx, bottomY - 2, width * (isTree ? 0.34 : 0.38), isTree ? (r.isYoung ? 36 : 74) : 26);
+  }
+  if (r.type === 'depth_relic_node') {
+    ctx.save();
+    const gr = 22 + Math.sin(animTick * 4) * 4;
+    const g = ctx.createRadialGradient(cx, bottomY - 16, 2, cx, bottomY - 16, gr);
+    g.addColorStop(0, 'rgba(34, 211, 238, 0.72)');
+    g.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(cx, bottomY - 16, gr, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   drawSpriteAnchored(spriteName, cx, bottomY, width);
 }
 
@@ -1155,6 +1259,9 @@ function drawCharacterSprite(ch, isPlayer, interiorScale = null) {
   const zOff = isPlayer ? ((ch.z + towerLift + mountLift) * kScale) : 0;
   const y = baseY - zOff + boatBob;
 
+  if (!interiorScale && !(isPlayer && state.isOnBoat)) {
+    drawDynamicShadow(x, baseY + 3 * kScale, 15 * kScale, 42 * kScale);
+  }
   if (isPlayer && ch.z > 2 && !state.onTowerUid && !state.isOnBoat) {
     drawContactShadow(x, baseY + 3 * kScale, 14 * kScale, 5 * kScale, 0.25);
   }
@@ -1285,16 +1392,33 @@ function drawCargoTrain(ct) {
 }
 
 // =========================================================================
-// 4. ОСВЕЩЕНИЕ ОТ ФАКЕЛОВ И ПИТОМЦЕВ
+// 4. ОСВЕЩЕНИЕ: 3 ВРЕМЕНИ СУТОК, 5-УРОВНЕВАЯ ШАХТА, ФАКЕЛЫ, ПЕЧЬ И ПИТОМЦЫ
 // =========================================================================
 function drawDarknessAndTorches(camX, camY) {
   if (state.scene === 'interior') return;
+  const dayInfo = getDayPhaseInfo();
+  const mineFloor = isMineScene() ? Math.max(1, parseInt(String(state.scene).replace('mine', ''), 10) || 1) : 0;
+
+  // Тёплый закатный/рассветный фильтр Вечера на поверхности
+  if (state.scene === 'world' && dayInfo.duskAlpha > 0.01) {
+    ctx.save();
+    ctx.fillStyle = `rgba(125, 52, 14, ${dayInfo.duskAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, viewCssW, viewCssH);
+    ctx.restore();
+  }
+
+  // Точная темнота по 5 уровням Шахты и 3 фазам суток:
+  // Шахта Ур.1: светло (0.08), Ур.2: чуть темнее (0.38), Ур.3: темнее (0.68), Ур.4: очень темно (0.85), Ур.5+: кромешная тьма (0.995)!
+  // Поверхность Ночью: 0.92 (почти как 3-й уровень Шахты — нужен факел!)
   let darknessAlpha = 0;
-  if (state.scene === 'mine1') darknessAlpha = 0.48;
-  else if (state.scene === 'mine2') darknessAlpha = 0.82;
-  else if (state.scene === 'mine3') darknessAlpha = 0.96;
-  else if (state.scene === 'world' && state.weather === 'night') darknessAlpha = 0.56;
-  else if (state.scene === 'world' && state.weather === 'storm') darknessAlpha = 0.25;
+  if (mineFloor === 1) darknessAlpha = 0.08;
+  else if (mineFloor === 2) darknessAlpha = 0.38;
+  else if (mineFloor === 3) darknessAlpha = 0.68;
+  else if (mineFloor === 4) darknessAlpha = 0.85;
+  else if (mineFloor >= 5) darknessAlpha = 0.995;
+  else if (state.scene === 'world') {
+    darknessAlpha = Math.max(dayInfo.nightAlpha, state.weather === 'storm' ? 0.22 : 0);
+  }
 
   if (darknessAlpha <= 0.01) return;
 
@@ -1304,28 +1428,57 @@ function drawDarknessAndTorches(camX, camY) {
   lightCtx.globalCompositeOperation = 'source-over';
   lightCtx.clearRect(0, 0, lw, lh);
   lightCtx.fillStyle = state.scene === 'world'
-    ? `rgba(8, 12, 28, ${darknessAlpha})`
-    : `rgba(5, 4, 8, ${darknessAlpha})`;
+    ? `rgba(6, 10, 24, ${darknessAlpha})`
+    : `rgba(3, 2, 5, ${darknessAlpha})`;
   lightCtx.fillRect(0, 0, lw, lh);
 
-  const flicker = Math.sin(animTick * 4.2) * 6;
+  const flicker = Math.sin(animTick * 4.2) * (mineFloor >= 5 ? 2.5 : 6);
   const lights = [];
 
   const holdingTorch = getActiveHotbarTool().id === 'torch' && state.torches > 0;
   const fireflyFollows = state.starsPurchases?.firefly_pet && state.petStates?.firefly_pet?.mode === 'follow';
   const foxFollows = state.starsPurchases?.fox_pet && state.petStates?.fox_pet?.mode === 'follow';
+  const hasLightSource = holdingTorch || fireflyFollows || foxFollows;
 
-  if (isMineScene() || state.weather === 'night') {
+  if (mineFloor >= 5) {
+    // 5-й уровень Шахты: БЕЗ факела — абсолютная тьма; с факелом — свет СТРОГО на 1 блок вокруг игрока!
+    if (hasLightSource) {
+      lights.push({
+        wx: player.x,
+        wy: player.y - 14,
+        radius: TILE_W * 1.35 + flicker,
+        warm: true
+      });
+    }
+  } else if (isMineScene() || (state.scene === 'world' && darknessAlpha >= 0.14)) {
+    const baseSelfRad = isMineScene()
+      ? (mineFloor <= 2 ? TILE_W * 3.0 : TILE_W * 1.65)
+      : TILE_W * 1.55;
     lights.push({
       wx: player.x,
       wy: player.y - 16,
-      radius: (holdingTorch || fireflyFollows || foxFollows) ? (TILE_W * 5.2 + flicker) : (isMineScene() ? TILE_W * 1.9 : TILE_W * 2.5),
-      warm: holdingTorch || fireflyFollows || foxFollows
+      radius: hasLightSource ? (TILE_W * 5.0 + flicker) : baseSelfRad,
+      warm: hasLightSource
     });
   }
 
+  // Тёплый свет Центральной Печи ночью на базе
+  if (state.scene === 'world' && darknessAlpha >= 0.15) {
+    const f = getFurnaceBuilding();
+    const fs = getFurnaceStats();
+    if (f && !fs.frozen) {
+      lights.push({
+        wx: (f.tx + f.w / 2) * TILE_W,
+        wy: (f.ty + f.h / 2) * TILE_H,
+        radius: Math.max(TILE_W * 5.5, fs.heatRadiusTiles * TILE_W * 0.58) + flicker * 0.8,
+        warm: true
+      });
+    }
+  }
+
+  const placedRad = mineFloor >= 5 ? (TILE_W * 1.45 + flicker * 0.5) : (TILE_W * 5.0 + flicker * 0.7);
   (state.placedTorches[state.scene] || []).forEach(t => {
-    lights.push({ wx: (t.tx + 0.5) * TILE_W, wy: (t.ty + 0.5) * TILE_H, radius: TILE_W * 5.0 + flicker * 0.7, warm: true });
+    lights.push({ wx: (t.tx + 0.5) * TILE_W, wy: (t.ty + 0.5) * TILE_H, radius: placedRad, warm: true });
   });
 
   lightCtx.globalCompositeOperation = 'destination-out';
@@ -1350,7 +1503,7 @@ function drawDarknessAndTorches(camX, camY) {
     const sx = (l.wx - camX) * camera.zoom, sy = (l.wy - camY) * camera.zoom;
     const sr = l.radius * 0.65 * camera.zoom;
     const g = ctx.createRadialGradient(sx, sy, 4, sx, sy, sr);
-    g.addColorStop(0, 'rgba(255, 180, 70, 0.22)');
+    g.addColorStop(0, 'rgba(255, 180, 70, 0.24)');
     g.addColorStop(1, 'rgba(255, 140, 30, 0)');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
@@ -2158,6 +2311,10 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
           openBaseBuildingModal(clickedBaseBld.uid);
           return;
         }
+        if (clickedBaseBld.type === 'clan_hall' && !clickedBaseBld.isConstructing) {
+          openClanHub('clan');
+          return;
+        }
         if (clickedBaseBld.type === 'tech_archive' && !clickedBaseBld.isConstructing) {
           togglePanel('tech');
           return;
@@ -2494,6 +2651,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       if (Math.hypot(player.x - m.x, player.y - m.y) < 90) {
         if (!isMeleeWeapon) { addFloatingText(m.x, m.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
         spendHunger(0.35);
+        if (typeof SoundManager !== 'undefined') SoundManager.playSfx('sword', 90, 0.85, 340, 'combat');
         SoundEngine.playHitAnimal();
         const isCrit = Math.random() < getSkillLevel('w_crit') * 0.15;
         let dmg = Math.max(3, Math.round(5.5 * meleeTier * hungerMult));
@@ -2501,7 +2659,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         m.hp -= dmg;
         if (m.hp <= 0) {
           monsters.splice(i, 1);
-          if (m.kind === 'stone_golem') {
+          if (m.kind === 'mine_boss_marauder') {
+            state.depth_relics = (state.depth_relics || 0) + 1;
+            state.ruby += 3; state.mithril += 3; state.gold += 110; state.xp += 85;
+            addFloatingText(m.x, m.y - 38, `+1 ${getResName('depth_relics')}, +3 ${getResName('ruby')}, +110 💰`, '#22d3ee');
+          } else if (m.kind === 'stone_golem') {
             state.mithril += 2; state.ruby += 2; state.gold += 40; state.xp += 35;
             addFloatingText(m.x, m.y - 34, t('msg.golem_loot'), '#38bdf8');
           } else {
@@ -2524,6 +2686,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       if (Math.hypot(player.x - re.x, player.y - re.y) < 90) {
         if (!isMeleeWeapon) { addFloatingText(re.x, re.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
         spendHunger(0.32);
+        if (typeof SoundManager !== 'undefined') SoundManager.playSfx('sword', 90, 0.85, 340, 'combat');
         SoundEngine.playHitAnimal();
         const isCrit = Math.random() < getSkillLevel('w_crit') * 0.15;
         let dmg = Math.max(4, Math.round(6 * meleeTier * hungerMult));
@@ -2554,6 +2717,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
           triggerTribeCoalitionCheck(tr.id);
         }
         spendHunger(0.35);
+        if (typeof SoundManager !== 'undefined') SoundManager.playSfx('sword', 90, 0.85, 340, 'combat');
         SoundEngine.playHitAnimal();
         const isCrit = Math.random() < getSkillLevel('w_crit') * 0.15;
         let dmg = Math.max(3, Math.round(5.5 * meleeTier * hungerMult));
@@ -2607,14 +2771,14 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       if (isMineScene() && typeof EndgameSystem !== 'undefined') {
         const floorNum = EndgameSystem.getCurrentMineFloorNum();
         EndgameSystem.syncDrillEnergy();
-        const isDenseNode = ['mine_rock_pile', 'mine_crystal_vein', 'obsidian_rock', 'diamond_rock', 'ruby_rock', 'mithril_rock'].includes(r.type);
+        const isDenseNode = ['mine_rock_pile', 'mine_crystal_vein', 'obsidian_rock', 'diamond_rock', 'ruby_rock', 'mithril_rock', 'depth_relic_node'].includes(r.type);
         const energyNeeded = isDenseNode ? 5 : 2;
         if ((state.drillEnergy || 0) <= 0 || (state.drillEnergy || 0) < energyNeeded) {
           addFloatingText(rx, ry - 34, t('mine.no_drill_energy'), '#f87171');
           return;
         }
         EndgameSystem.consumeDrillEnergyForMineHit(r, floorNum, energyNeeded);
-        // Шанс динамического обвала породы (выше на 2–3+ этажах)
+        // Шанс динамического обвала породы (выше на 2–5 этажах)
         const caveInChance = floorNum === 1 ? 0.06 : (floorNum === 2 ? 0.14 : Math.min(0.32, 0.22 + (floorNum - 3) * 0.03));
         if (Math.random() < caveInChance && typeof spawnMineCaveIn === 'function') {
           spawnMineCaveIn(r.tx, r.ty, floorNum);
@@ -2623,11 +2787,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
 
       spendHunger(0.28);
       if (r.tool === 'axe') {
-        if (r.type === 'berry_bush' && typeof SoundManager !== 'undefined') SoundManager.playSfx('hit_bush', 70);
+        if ((r.type === 'berry_bush' || r.type === 'bush') && typeof SoundManager !== 'undefined') SoundManager.playSfx('hit_bush', 70, 0.85, 340, 'gather');
         else SoundEngine.playHitWood();
       } else {
-        const isOreNode = r.type.includes('_rock') || r.type === 'mine_crystal_vein';
-        if (isOreNode && typeof SoundManager !== 'undefined') SoundManager.playSfx('hit_ore', 70);
+        const isOreNode = r.type.includes('_rock') || r.type === 'mine_crystal_vein' || r.type === 'depth_relic_node';
+        if (isOreNode && typeof SoundManager !== 'undefined') SoundManager.playSfx('hit_ore', 70, 0.85, 360, 'gather');
         else SoundEngine.playHitStone();
       }
 
@@ -2646,6 +2810,14 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         }
         if (isMineScene() && typeof EndgameSystem !== 'undefined') {
           EndgameSystem.scheduleMineNodeRespawn(state.scene, snap);
+        } else if (state.scene === 'world') {
+          if (!Array.isArray(state.worldRespawnQueue)) state.worldRespawnQueue = [];
+          state.worldRespawnQueue.push({
+            ...snap,
+            hp: snap.maxHp || 4,
+            respawnAt: Date.now() + 200000 + Math.floor(Math.random() * 60000)
+          });
+          if (state.worldRespawnQueue.length > 350) state.worldRespawnQueue.shift();
         }
         state.xp += 6; syncPlayerLevel();
         const dbl = (Math.random() < getSkillLevel('g_double') * 0.15) ? 2 : 1;
@@ -2660,7 +2832,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
           else state[key] = (state[key] || 0) + val;
         };
 
-        if (r.type === 'mine_crystal_vein') {
+        if (r.type === 'depth_relic_node') {
+          const v = 1; giveRes('depth_relics', v); giveRes('ruby', 1);
+          addFloatingText(rx, ry - 36, `+${v} ${getResName('depth_relics')} ✨`, '#22d3ee');
+        }
+        else if (r.type === 'mine_crystal_vein') {
           const v = amt(1); giveRes('diamond', v);
           addFloatingText(rx, ry - 34, `+${v} ${getResName('diamond')} +💎`, '#67e8f9');
         }
@@ -2739,6 +2915,10 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     const useTy = (clickTy !== null && Math.hypot((tx + 0.5) * TILE_W - player.x, (ty + 0.5) * TILE_H - player.y) <= 175) ? ty : pty;
     if (cur.ground[useTy] && (cur.ground[useTy][useTx] === 0 || cur.ground[useTy][useTx] === 11)) {
       cur.ground[useTy][useTx] = 3; invalidateTileChunk(useTx, useTy); spendHunger(0.2);
+      if (!Array.isArray(state.tilledTiles)) state.tilledTiles = [];
+      const tKey = `${useTx},${useTy}`;
+      if (!state.tilledTiles.includes(tKey)) state.tilledTiles.push(tKey);
+      saveGameProgress(false);
       SoundEngine.playDig(); addFloatingText((useTx + 0.5) * TILE_W, useTy * TILE_H - 12, t('msg.tilled'), '#fbbf24'); return;
     }
   }
@@ -3305,6 +3485,7 @@ function togglePetMode(petKey, stayAtCurrentSpot = false) {
     addFloatingText(player.x, player.y - 42, t('msg.pet_follow'), '#4ade80');
   }
   if (state.activePanel === 'pets') renderPetsAndMountsPanel();
+  if (state.scene === 'interior' && typeof renderInteriorUi === 'function') renderInteriorUi();
 }
 
 function selectActiveMount(mountId) {
@@ -3857,7 +4038,79 @@ function handleBuildMapTap(tx, ty) {
   SoundEngine.playBuild(); updateHUD(); saveGameProgress(false);
 }
 
+// =========================================================================
+// ЕДИНЫЕ ХАБЫ: ЗДАНИЕ «КЛАН» (Клан / PvP / Босс / Цитадель) И «НАГРАДЫ И ПРОПУСК»
+// =========================================================================
+function openClanHub(tab = 'clan') {
+  state.clanHubTab = ['clan', 'pvp', 'boss', 'citadel'].includes(tab) ? tab : 'clan';
+  if (state.activePanel !== 'clanHub') {
+    togglePanel('clanHub');
+  } else {
+    switchClanHubTab(state.clanHubTab);
+  }
+}
+
+function switchClanHubTab(tab = 'clan') {
+  state.clanHubTab = ['clan', 'pvp', 'boss', 'citadel'].includes(tab) ? tab : 'clan';
+  SoundEngine.playClick();
+  document.querySelectorAll('#clanHubPanel .clanhub-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === state.clanHubTab);
+  });
+  ['clan', 'pvp', 'boss', 'citadel'].forEach(k => {
+    const pane = document.getElementById(`clanHubPane-${k}`);
+    if (pane) pane.style.display = state.clanHubTab === k ? 'block' : 'none';
+  });
+  if (state.clanHubTab === 'clan') {
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) OnlineClient.refreshMyClan();
+    renderClanPanel();
+  } else if (state.clanHubTab === 'pvp' && typeof OnlineClient !== 'undefined') {
+    OnlineClient.refreshPvpData(); OnlineClient.renderPvpWarsPanel();
+  } else if (state.clanHubTab === 'boss' && typeof OnlineClient !== 'undefined') {
+    OnlineClient.refreshBoss(); OnlineClient.renderWorldBossPanel();
+  } else if (state.clanHubTab === 'citadel' && typeof EndgameSystem !== 'undefined') {
+    EndgameSystem.refreshCitadel();
+  }
+}
+
+function openRewardsHub(tab = 'daily') {
+  state.rewardsHubTab = tab === 'pass' ? 'pass' : 'daily';
+  if (state.activePanel !== 'rewards') {
+    togglePanel('rewards');
+  } else {
+    switchRewardsHubTab(state.rewardsHubTab);
+  }
+}
+
+function switchRewardsHubTab(tab = 'daily') {
+  state.rewardsHubTab = tab === 'pass' ? 'pass' : 'daily';
+  SoundEngine.playClick();
+  document.querySelectorAll('#rewardsPanel .rewards-hub-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === state.rewardsHubTab);
+  });
+  const dailyPane = document.getElementById('rewardsPane-daily');
+  const passPane = document.getElementById('rewardsPane-pass');
+  if (dailyPane) dailyPane.style.display = state.rewardsHubTab === 'daily' ? 'block' : 'none';
+  if (passPane) passPane.style.display = state.rewardsHubTab === 'pass' ? 'block' : 'none';
+  if (state.rewardsHubTab === 'daily') {
+    renderDailyPanel();
+  } else if (typeof OnlineClient !== 'undefined') {
+    OnlineClient.refreshPass(); OnlineClient.renderPassPanel();
+  }
+}
+
 function togglePanel(name) {
+  // Прозрачное перенаправление объединённых окон
+  if (name === 'clan' || name === 'pvp' || name === 'boss' || name === 'citadel') {
+    state.clanHubTab = name;
+    name = 'clanHub';
+  } else if (name === 'daily' || name === 'pass') {
+    state.rewardsHubTab = name;
+    name = 'rewards';
+  } else if (name === 'friends') {
+    if (typeof SocialCoop !== 'undefined') SocialCoop.activeCoopTab = 'friends';
+    name = 'coop';
+  }
+
   if (name !== null && name !== 'fishing') resetMovementInputs();
   if (name !== 'build') state.buildModeActive = false;
   state.listeningKeybind = null;
@@ -3866,41 +4119,37 @@ function togglePanel(name) {
   if (nextPanel) SoundEngine.playMenuOpen();
   else SoundEngine.playClick();
 
-  const panels = ['base', 'tech', 'citadel', 'pass', 'boss', 'pvp', 'coop', 'friends', 'rules', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'daily', 'social', 'skills', 'pets', 'clan', 'backpack', 'fishing'];
+  if (state.activePanel !== 'base' && typeof SoundManager !== 'undefined') {
+    SoundManager.stopLoopSfx('furnace', 110);
+  }
+
+  const panels = ['base', 'tech', 'clanHub', 'rewards', 'coop', 'rules', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'social', 'skills', 'pets', 'backpack', 'fishing'];
   panels.forEach(p => {
     const el = document.getElementById(`${p}Panel`);
     if (el) el.classList.toggle('open', state.activePanel === p);
   });
-  ['Base', 'Tech', 'Citadel', 'Pass', 'Boss', 'Pvp', 'Coop', 'Friends', 'Rules', 'Craft', 'Build', 'War', 'Menu', 'Stars', 'Daily', 'Social', 'Pets', 'Clan'].forEach(btn => {
+  ['Base', 'Tech', 'ClanHub', 'Rewards', 'Coop', 'Rules', 'Craft', 'Build', 'War', 'Menu', 'Stars', 'Social', 'Pets'].forEach(btn => {
     const el = document.getElementById(`btn${btn}`);
-    if (el) el.classList.toggle('active', state.activePanel === btn.toLowerCase());
+    if (el) el.classList.toggle('active', state.activePanel === btn.charAt(0).toLowerCase() + btn.slice(1));
   });
   updateBuildFloatBar();
 
   if (state.activePanel === 'base') { preloadBaseUiSprites(); renderBasePanel(); }
-  if (state.activePanel === 'coop' && typeof SocialCoop !== 'undefined') SocialCoop.renderCoopPanel();
-  if (state.activePanel === 'friends' && typeof SocialCoop !== 'undefined') SocialCoop.refreshFriends();
+  if (state.activePanel === 'coop' && typeof SocialCoop !== 'undefined') SocialCoop.switchCoopTab(SocialCoop.activeCoopTab || 'room');
+  if (state.activePanel === 'clanHub') switchClanHubTab(state.clanHubTab || 'clan');
+  if (state.activePanel === 'rewards') switchRewardsHubTab(state.rewardsHubTab || 'daily');
   if (state.activePanel === 'rules' && typeof renderRulesPanel === 'function') renderRulesPanel();
   if (state.activePanel === 'tech' && typeof EndgameSystem !== 'undefined') EndgameSystem.refreshTechPanel();
-  if (state.activePanel === 'citadel' && typeof EndgameSystem !== 'undefined') EndgameSystem.refreshCitadel();
   if (typeof SoundManager !== 'undefined') SoundManager.syncSceneBgm();
-  if (state.activePanel === 'pass' && typeof OnlineClient !== 'undefined') { OnlineClient.refreshPass(); OnlineClient.renderPassPanel(); }
-  if (state.activePanel === 'boss' && typeof OnlineClient !== 'undefined') { OnlineClient.refreshBoss(); OnlineClient.renderWorldBossPanel(); }
-  if (state.activePanel === 'pvp' && typeof OnlineClient !== 'undefined') { OnlineClient.refreshPvpData(); OnlineClient.renderPvpWarsPanel(); }
   if (state.activePanel === 'build') renderBuildGrid();
   if (state.activePanel === 'craft') renderCraftGrid();
   if (state.activePanel === 'war') { preloadBaseUiSprites(); switchWarTab(state.activeWarTab || 'army'); }
   if (state.activePanel === 'workers') renderWorkersPanel();
   if (state.activePanel === 'stars') renderStarsPanel();
   if (state.activePanel === 'altar') renderAltarPanel();
-  if (state.activePanel === 'daily') renderDailyPanel();
   if (state.activePanel === 'social') renderSocialPanel();
   if (state.activePanel === 'skills') renderSkillsPanel();
   if (state.activePanel === 'pets') renderPetsAndMountsPanel();
-  if (state.activePanel === 'clan') {
-    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) OnlineClient.refreshMyClan();
-    renderClanPanel();
-  }
   if (state.activePanel === 'backpack') renderBackpackPanel();
   if (state.activePanel === 'menu') {
     updateSoundButtonsUI();
@@ -4211,21 +4460,21 @@ function goToMineLevel(targetScene) {
 }
 
 function renderElevatorList() {
-  const unlockedMax = typeof EndgameSystem !== 'undefined' ? EndgameSystem.getUnlockedMaxMineFloor() : 3;
+  const unlockedMax = typeof EndgameSystem !== 'undefined' ? EndgameSystem.getUnlockedMaxMineFloor() : 5;
   const curFl = typeof EndgameSystem !== 'undefined' ? EndgameSystem.getCurrentMineFloorNum() : 1;
-  const maxFl = Math.min(unlockedMax, Math.max(3, Number(state.maxMineFloor || 1)));
+  const maxFl = Math.min(unlockedMax, Math.max(5, Number(state.maxMineFloor || 1)));
   const floors = [
     { id: 'world', title: t('elev.world.title'), desc: t('elev.world.desc'), locked: false }
   ];
-  const limit = Math.min(unlockedMax, Math.max(3, Math.min(maxFl + 1, curFl + 2)));
+  const limit = Math.min(unlockedMax, Math.max(5, Math.min(maxFl + 1, curFl + 2)));
   for (let n = 1; n <= limit; n++) {
-    const isBossFl = n % 5 === 0;
+    const isBossFl = n >= 4 && (n === 4 || n % 5 === 0);
     const key = `mine${n}`;
-    let title = n <= 3 ? t(`elev.mine${n}.title`) : t('elev.mine_deep.title', { n });
-    let desc = n <= 3 ? t(`elev.mine${n}.desc`) : (isBossFl ? t('elev.mine_boss.desc', { n }) : t('elev.mine_deep.desc', { n }));
+    let title = n <= 5 ? t(`elev.mine${n}.title`) : t('elev.mine_deep.title', { n });
+    let desc = n <= 5 ? t(`elev.mine${n}.desc`) : (isBossFl ? t('elev.mine_boss.desc', { n }) : t('elev.mine_deep.desc', { n }));
     floors.push({ id: key, title, desc, locked: false });
   }
-  if (unlockedMax <= 3) {
+  if (unlockedMax <= 5) {
     floors.push({
       id: 'locked_deep',
       title: `🔒 ${t('elev.mine_deep_locked_title')}`,
@@ -5066,7 +5315,8 @@ function updateCityGuardsAndTowers(dt) {
           const ang = Math.atan2(target.y - g.y, target.x - g.x);
           const shotDmg = Math.round((g.dmg * 11) * (1 + getHangarCombatBonus()));
           if (g.isVehicle) {
-            SoundEngine.playHitStone();
+            if (typeof SoundManager !== 'undefined') SoundManager.playSfx('armored_shot', 160, 0.85, 450, 'vehicle');
+            else SoundEngine.playHitStone();
             spawnCombatEffect('muzzle', g.x + Math.cos(ang) * 28, g.y - 22, 22);
           } else {
             SoundEngine.playBowShot();
@@ -5213,12 +5463,48 @@ function updateCityGuardsAndTowers(dt) {
 // =========================================================================
 // 13. HUD, ХОТБАР С КНОПКОЙ «РЮКЗАК», КВЕСТЫ И DELTA-TIME ЦИКЛ (БЕЗ ТОРМОЗОВ)
 // =========================================================================
-function setWeather(wType, silent = false) {
-  state.weather = wType;
+function updateWeatherAndDayBadge() {
   const el = document.getElementById('weatherBadge');
-  if (el) el.textContent = t(`weather.${wType}`) || t('weather.sunny');
-  SoundEngine.updateWeatherAmbience(wType);
-  if (!silent && wType === 'storm') SoundEngine.playThunder();
+  if (!el) return;
+  const info = getDayPhaseInfo();
+  const phaseKey = info.phase === 'day' ? 'day.morning' : (info.phase === 'evening' ? 'day.evening' : 'day.night');
+  const wStr = t(`weather.${state.weather === 'night' ? 'sunny' : (state.weather || 'sunny')}`) || t('weather.sunny');
+  el.textContent = `${t(phaseKey)} · ${wStr}`;
+}
+
+function setWeather(wType, silent = false) {
+  state.weather = wType === 'night' ? 'sunny' : wType;
+  updateWeatherAndDayBadge();
+  SoundEngine.updateWeatherAmbience(state.weather);
+  if (!silent && state.weather === 'storm') SoundEngine.playThunder();
+}
+
+function tickWorldResourceRespawns() {
+  if (!Array.isArray(state.worldRespawnQueue) || state.worldRespawnQueue.length === 0) return;
+  const now = Date.now();
+  const w = scenes.world;
+  if (!w || !Array.isArray(w.resources)) return;
+  for (let i = state.worldRespawnQueue.length - 1; i >= 0; i--) {
+    const item = state.worldRespawnQueue[i];
+    if (now < (item.respawnAt || 0)) continue;
+    const occupiedRes = w.resources.some(r => r.tx === item.tx && r.ty === item.ty);
+    const occupiedBld = w.buildings.some(b => item.tx >= b.tx && item.tx < b.tx + b.w && item.ty >= b.ty && item.ty < b.ty + b.h);
+    const nearPlayer = Math.hypot((item.tx + 0.5) * TILE_W - player.x, (item.ty + 0.5) * TILE_H - player.y) < 120;
+    if (nearPlayer) continue;
+    state.worldRespawnQueue.splice(i, 1);
+    if (!occupiedRes && !occupiedBld) {
+      w.resources.push({
+        uid: `wresp_${now}_${i}`,
+        type: item.type,
+        tool: item.tool,
+        tx: item.tx,
+        ty: item.ty,
+        hp: item.maxHp || 4,
+        maxHp: item.maxHp || 4,
+        isYoung: Boolean(item.isYoung)
+      });
+    }
+  }
 }
 
 function renderSaplingBar() {
@@ -5418,9 +5704,13 @@ setInterval(() => {
 
   // 1) Движение игрока
   if (!state.onTowerUid) {
+    const wasAir = player.z > 0;
     if (player.z > 0 || player.vz > 0) {
       player.z += player.vz * dt; player.vz -= 0.65 * dt;
-      if (player.z <= 0) { player.z = 0; player.vz = 0; }
+      if (player.z <= 0) {
+        player.z = 0; player.vz = 0;
+        if (wasAir && typeof SoundManager !== 'undefined') SoundManager.playLandTap();
+      }
     }
     const isJumping = player.z > 8;
 
@@ -5460,6 +5750,7 @@ setInterval(() => {
     const joyMag = Math.hypot(joyVec.x, joyVec.y);
     if (joyMag > 0.88) spd *= 1.25; // Спринт при максимальном отклонении джойстика!
     if (gUnder === 5 && !(state.isMounted && state.activeMount === 'camel')) spd *= 0.88;
+    if (gUnder === 7 && !state.isOnBoat) spd *= 1.12; // Лёгкое скольжение по замёрзшему льду!
     if (state.isMounted && state.activeMount && MOUNTS_CATALOG[state.activeMount]) {
       spd *= MOUNTS_CATALOG[state.activeMount].speedMult;
     }
@@ -5474,9 +5765,12 @@ setInterval(() => {
       player.stunTimer = Math.max(0, player.stunTimer - dt);
       player.vx = 0; player.vy = 0;
     }
-    if (len > 0.1 && (player.stunTimer || 0) <= 0) {
+    const isActuallyMoving = len > 0.1 && (player.stunTimer || 0) <= 0;
+    if (typeof SoundManager !== 'undefined') {
+      SoundManager.updateMovementSfx(isActuallyMoving, gUnder, Boolean(state.isOnBoat), isJumping);
+    }
+    if (isActuallyMoving) {
       spendHunger(0.0045 * dt);
-      if (typeof SoundManager !== 'undefined') SoundManager.playFootstep(gUnder, Boolean(state.isOnBoat));
       if (state.scene === 'world') {
         revealFogAtTile(ptx, pty, state.isMounted || state.isOnBoat ? 13 : 10);
         markMinimapDirty();
@@ -5532,12 +5826,18 @@ setInterval(() => {
     }
   }
 
-  // 3) Логика мира / шахты
+  // 3) Логика мира / шахты (3 времени суток + авторегенерация ресурсов!)
+  state.dayTimeSec = ((state.dayTimeSec ?? 180) + dt * 0.01667) % DAY_CYCLE_SEC;
+  if (uiRefreshTick === 0) {
+    updateWeatherAndDayBadge();
+    tickWorldResourceRespawns();
+  }
+
   if (state.scene === 'world') {
     state.weatherTimer += dt;
     if (state.weatherTimer > 4200) {
       state.weatherTimer = 0;
-      const cycle = ['sunny', 'rain', 'storm', 'sunny', 'night'];
+      const cycle = ['sunny', 'rain', 'storm', 'sunny'];
       setWeather(cycle[(cycle.indexOf(state.weather) + 1) % cycle.length]);
     }
     if (state.weather === 'storm') {
@@ -5748,6 +6048,7 @@ function resetMovementInputs() {
   joyPointerId = null; joyVec = { x: 0, y: 0 };
   joyKnob.style.transform = 'translate(0px, 0px)';
   player.vx = 0; player.vy = 0;
+  if (typeof SoundManager !== 'undefined') SoundManager.stopLoopSfx('move', 85);
 }
 
 window.addEventListener('blur', resetMovementInputs);
@@ -6397,6 +6698,10 @@ function renderBasePanel() {
   const rates = getBaseProductionRates();
 
   if (activeBaseTab === 'furnace' && f) {
+    if (typeof SoundManager !== 'undefined') {
+      if (fs.frozen) SoundManager.stopLoopSfx('furnace', 100);
+      else SoundManager.startLoopSfx('furnace', 'furnace', 0.42);
+    }
     const tempStr = `${state.temperature >= 0 ? '+' : ''}${Math.round(state.temperature)}°C`;
     const nextLv = fLv + 1;
     const canUpgradeMore = nextLv <= (BUILDINGS_CATALOG.central_furnace.maxLevel || 10);
@@ -6405,6 +6710,16 @@ function renderBasePanel() {
     const underConst = isBuildingUnderConstruction(f);
     const rankStr = typeof EndgameSystem !== 'undefined' ? EndgameSystem.getFurnaceDisplayRank() : fLv;
     const temperHtml = typeof EndgameSystem !== 'undefined' ? EndgameSystem.renderFurnaceTemperBox(f) : '';
+    const fMaxHp = f.maxHp || getBuildingMaxHp(f);
+    const fCurHp = typeof f.hp === 'number' ? Math.max(0, Math.round(f.hp)) : fMaxHp;
+    const furnaceNeedsRepair = Boolean(f.isDamaged || fCurHp < fMaxHp);
+    const furnaceRepairBoxHtml = furnaceNeedsRepair ? `
+      <div class="tribes-hint" style="border-color:#ef4444; background:rgba(127,29,29,0.28); margin-bottom:9px;">
+        <div style="font-weight:900; color:#fca5a5; margin-bottom:5px;">🔧 ${t('furnace.repair_title')} (${fCurHp}/${fMaxHp} HP)</div>
+        <div class="ic-costs" style="margin-bottom:7px;">${formatCosts(getBuildingRepairCost(f))}</div>
+        <button class="dlg-btn green" onclick="repairBuilding('${f.uid}')">🔧 ${t('bld.repair_btn')}</button>
+      </div>
+    ` : '';
 
     body.innerHTML = `
       <div class="base-hero-box ${fs.frozen ? 'frozen' : ''}">
@@ -6413,6 +6728,7 @@ function renderBasePanel() {
           <div class="ic-title">${getBuildingName(f)} · <span class="ltr-num">${t('panel.base.lv_badge', { lv: rankStr })}</span></div>
           <div class="ic-meta">${getBuildingDesc('central_furnace')}</div>
           <div class="ic-costs">
+            <span class="cost-chip">❤️ <span class="ltr-num">${fCurHp}/${fMaxHp}</span></span>
             <span class="cost-chip">${t('furnace.temp_lbl', { temp: tempStr })}</span>
             <span class="cost-chip">${t('furnace.coal_burn', { rate: fs.coalPerMin })}</span>
             <span class="cost-chip">${t('furnace.heat_radius', { r: Math.round(fs.heatRadiusTiles) })}</span>
@@ -6421,6 +6737,7 @@ function renderBasePanel() {
         </div>
       </div>
 
+      ${furnaceRepairBoxHtml}
       ${fs.frozen ? `<div class="tribes-hint" style="border-color:#38bdf8; color:#e0f2fe;">❄️ ${t('furnace.frozen_banner')}</div>` : ''}
 
       <div class="mode-btn-row">
@@ -6456,6 +6773,9 @@ function renderBasePanel() {
     return;
   }
 
+  if (typeof SoundManager !== 'undefined' && activeBaseTab !== 'furnace') {
+    SoundManager.stopLoopSfx('furnace', 110);
+  }
   if (activeBaseTab === 'building' && state.selectedBaseBuildingUid) {
     const b = scenes.world.buildings.find(x => x.uid === state.selectedBaseBuildingUid);
     if (!b) { activeBaseTab = 'overview'; renderBasePanel(); return; }
@@ -7000,9 +7320,39 @@ function renderInteriorUi() {
     actionBtns += `<button class="dlg-btn" onclick="healAllWoundedUnits(); renderInteriorUi();">🩹 ${t('army.heal_all')}</button>`;
   } else if (bType === 'tech_archive') {
     actionBtns += `<button class="dlg-btn gold" onclick="togglePanel('tech')">🔬 ${t('tech.panel_title')}</button>`;
-  } else if (bType === 'house') {
+  }
+
+  let housePetsHtml = '';
+  if (bType === 'house') {
     actionBtns += `<button class="dlg-btn green" onclick="state.hp=getPlayerMaxHp(); state.food=100; addFloatingText(player.x,player.y-44,t('msg.rested'),'#4ade80'); updateHUD();">🛏️ ${t('interior.rest_btn')}</button>`;
     actionBtns += `<button class="dlg-btn gold" onclick="openChestModal('house_main_chest', { label: t('interior.chest_lbl') })">📦 ${t('interior.chest_lbl')}</button>`;
+    const petKeys = ['wolf_pet', 'fox_pet', 'firefly_pet'];
+    const ownedPets = petKeys.filter(pk => Boolean(state.starsPurchases?.[pk]));
+    if (ownedPets.length > 0) {
+      housePetsHtml = `
+        <div class="storage-col" style="margin-top:9px; border-color:#fbbf24;">
+          <div class="storage-col-head" style="color:#fde047;">🐾 ${t('house.pets_head')}</div>
+          ${ownedPets.map(pk => {
+            const mode = state.petStates?.[pk]?.mode || 'follow';
+            return `
+              <div class="storage-slot-row">
+                <div style="display:flex; align-items:center; gap:7px;">${texIcon(pk, 24)} <span><b>${t(`pet.${pk}.name`)}</b></span></div>
+                <button class="transfer-btn" style="background:${mode === 'follow' ? '#15803d' : '#1d4ed8'};" onclick="togglePetMode('${pk}', false)">
+                  ${mode === 'follow' ? t('pet.mode_follow') : t('pet.mode_home')}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      housePetsHtml = `
+        <div class="tribes-hint" style="margin-top:9px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <span>🐾 ${t('house.pets_empty')}</span>
+          <button class="dlg-btn gold" onclick="togglePanel('stars')">⭐ ${t('hud.btn_stars')}</button>
+        </div>
+      `;
+    }
   }
 
   let prodInfo = '';
@@ -7034,7 +7384,7 @@ function renderInteriorUi() {
     <div style="font-size:11px; color:#cbd5e1; margin-bottom:6px;">${getBuildingDesc(bType)}</div>
     ${prodInfo}
     ${(!def.survivalBase || tab === 'functions')
-      ? `<div class="dlg-btns">${actionBtns}</div>`
+      ? `<div class="dlg-btns">${actionBtns}</div>${housePetsHtml}`
       : upgradeSectionHtml}
     <div style="font-size:10px; color:#94a3b8; margin-top:8px;">💡 ${t('interior.decor_tip')}</div>
   `;
@@ -7209,9 +7559,10 @@ function damageRaidEnemy(idx, dmg, killerGuard = null, isCrit = false) {
 
 function getBuildingMaxHp(b) {
   const lv = Math.max(1, b?.level || 1);
-  if (b?.type === 'central_furnace') return 420 + lv * 90;
-  if (b?.type === 'warehouse' || b?.type === 'barracks' || b?.type === 'hangar') return 220 + lv * 55;
-  return 150 + lv * 35;
+  // В ~3.5x прочнее постройки + реже/слабее удары мародёров => в 8-10x медленнее разрушение при набеге!
+  if (b?.type === 'central_furnace') return 1600 + lv * 350;
+  if (b?.type === 'warehouse' || b?.type === 'barracks' || b?.type === 'hangar') return 950 + lv * 220;
+  return 650 + lv * 140;
 }
 
 function getBuildingRepairCost(b) {
@@ -7239,7 +7590,10 @@ function damageBaseBuilding(b, dmg) {
 
 function repairBuilding(uid) {
   const b = scenes.world.buildings.find(x => x.uid === uid);
-  if (!b || !b.isDamaged) return;
+  if (!b) return;
+  const maxHp = b.maxHp || getBuildingMaxHp(b);
+  const needsRepair = Boolean(b.isDamaged || (typeof b.hp === 'number' && b.hp < maxHp));
+  if (!needsRepair) return;
   const cost = getBuildingRepairCost(b);
   for (const [k, v] of Object.entries(cost)) {
     if (v > 0 && (state[k] || 0) < v) {
@@ -7296,8 +7650,9 @@ function raiderAttackOrLootBase(u, dt) {
 
   const hitReach = Math.max(bestB.b.w, bestB.b.h) * TILE_W * 0.62 + 28;
   if (bestD <= hitReach && u.baseAtkCd <= 0) {
-    u.baseAtkCd = 46;
-    const bDmg = Math.max(8, Math.round((u.dmg || 0.7) * 18));
+    // Разрушение в ~8-10x медленнее: пауза 92 тика + умеренный урон, чтобы игрок спокойно успел отбить базу!
+    u.baseAtkCd = 92;
+    const bDmg = Math.max(2, Math.round((u.dmg || 0.7) * 4));
     damageBaseBuilding(bestB.b, bDmg);
     addFloatingText(bestB.x, bestB.y - 34, `💥 -${bDmg}`, '#f97316');
     SoundEngine.playHitWood();
