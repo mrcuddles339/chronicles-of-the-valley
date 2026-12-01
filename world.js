@@ -256,9 +256,10 @@ function carveStraightRavine(w, x1, y1, x2, y2, biome) {
 
       const key = `${x},${y}`;
       const lane = lat === -1 ? 'left' : (lat === 1 ? 'right' : 'center');
-      if (w.ravines[key]) w.ravines[key] = { dir: isVert ? 'v' : 'h', part: 'fork', biome, lane };
-      else w.ravines[key] = { dir: isVert ? 'v' : 'h', part, biome, lane };
-      w.ground[y][x] = 12;
+      if (!w.ravines[key]) {
+        w.ravines[key] = { dir: isVert ? 'v' : 'h', part, biome, lane };
+        w.ground[y][x] = 12;
+      }
     }
   }
 }
@@ -326,13 +327,12 @@ function generateWorldScene(explicitSeed = null) {
     }
   }
 
-  // 3) Овраги (без пустынных, с ровными концами *_vertical_down)
+  // 3) Овраги — строго ровные прямые линии без разветвлений и пересечений
   carveStraightRavine(w, 108, 102, 108, 134, 'grass');
-  carveStraightRavine(w, 108, 118, 126, 118, 'grass');
+  carveStraightRavine(w, 118, 146, 138, 146, 'grass');
   carveStraightRavine(w, 304, 108, 304, 146, 'grass');
-  carveStraightRavine(w, 304, 126, 326, 126, 'grass');
+  carveStraightRavine(w, 316, 158, 340, 158, 'grass');
   carveStraightRavine(w, 174, 34, 174, 62, 'snow');
-  carveStraightRavine(w, 174, 48, 192, 48, 'snow');
   carveStraightRavine(w, 248, 32, 248, 60, 'snow');
   carveStraightRavine(w, 212, 184, 234, 184, 'land');
 
@@ -720,6 +720,55 @@ function buildInteriorRoom(bType) {
     r.npcs.push({ id: 'commander', name: 'Командир', role: 'Армия', sprite: 'unit_infantry', x: 8 * TILE_W, y: 4.6 * TILE_H });
   } else if (bType === 'hangar') {
     r.npcs.push({ id: 'mechanic', name: 'Инженер', role: 'Бронетехника', sprite: 'unit_armored_car', x: 8 * TILE_W, y: 5.0 * TILE_H });
+  } else if (bType === 'ice_citadel') {
+    r.buildings.push(
+      { uid: 'chest_ice_citadel', type: 'rare_chest', relicGrant: 'relic_ice', tx: 11, ty: 3, w: 1, h: 1, label: 'Сокровищница Льда' }
+    );
+    if (!state.chestStorage['chest_ice_citadel']) {
+      state.chestStorage['chest_ice_citadel'] = { mithril: 4, diamond: 4, coal: 20, gold: 120 };
+    }
+    r.npcs.push({ id: 'frost_keeper', name: 'Хранитель Льда', role: 'Северная Цитадель', sprite: 'snow_warrior_boss', x: 6 * TILE_W, y: 4.8 * TILE_H });
+  } else if (bType === 'winter_hunter') {
+    r.buildings.push(
+      { uid: 'bed_winter_hunter', type: 'bed_furniture', tx: 2, ty: 3, w: 2, h: 2, label: 'Тёплая Постель' },
+      { uid: 'chest_winter_hunter', type: 'chest_box', tx: 12, ty: 3, w: 1, h: 1, label: 'Припасы Охотника' }
+    );
+    if (!state.chestStorage['chest_winter_hunter']) {
+      state.chestStorage['chest_winter_hunter'] = { arrows: 24, cookedMeat: 3, pumpkinSoup: 2, coal: 16 };
+    }
+    r.npcs.push({ id: 'winter_hunter_npc', name: 'Северный Охотник', role: 'Следопыт', sprite: 'forester', x: 8 * TILE_W, y: 4.8 * TILE_H });
+  } else if (bType === 'caravan_tent') {
+    r.buildings.push(
+      { uid: 'chest_caravan_tent', type: 'chest_box', tx: 12, ty: 3, w: 1, h: 1, label: 'Сундук Каравана' }
+    );
+    if (!state.chestStorage['chest_caravan_tent']) {
+      state.chestStorage['chest_caravan_tent'] = { gold: 90, sand: 18, strawberryPie: 2, steel: 8 };
+    }
+    r.npcs.push({ id: 'caravan_master', name: 'Караванщик Азиз', role: 'Купец Пустыни', sprite: 'wandering_merchant', x: 7.5 * TILE_W, y: 4.8 * TILE_H });
+  } else if (bType === 'pyramid') {
+    r.buildings.push(
+      { uid: 'chest_pyramid', type: 'rare_chest', relicGrant: 'relic_desert', tx: 11, ty: 3, w: 1, h: 1, label: 'Саркофаг Фараона' }
+    );
+    if (!state.chestStorage['chest_pyramid']) {
+      state.chestStorage['chest_pyramid'] = { gold: 180, mithril: 5, ruby: 4, diamond: 3 };
+    }
+    r.npcs.push({ id: 'pyramid_scribe', name: 'Жрец Песков', role: 'Великая Пирамида', sprite: 'desert_warrior_boss', x: 5.5 * TILE_W, y: 4.8 * TILE_H });
+  } else if (bType === 'shamans_hut') {
+    r.buildings.push(
+      { uid: 'chest_shamans_hut', type: 'chest_box', tx: 12, ty: 3, w: 1, h: 1, label: 'Травы Шамана' }
+    );
+    if (!state.chestStorage['chest_shamans_hut']) {
+      state.chestStorage['chest_shamans_hut'] = { medkits: 3, pumpkinSoup: 2, strawberryPie: 2, seed_palm: 4 };
+    }
+    r.npcs.push({ id: 'jungle_shaman', name: 'Шаман Джунглей', role: 'Целитель Духов', sprite: 'doctor', x: 7.5 * TILE_W, y: 4.8 * TILE_H });
+  } else if (bType === 'jungle_temple') {
+    r.buildings.push(
+      { uid: 'chest_jungle_temple', type: 'rare_chest', relicGrant: 'relic_jungle', tx: 11, ty: 3, w: 1, h: 1, label: 'Алтарь Храма' }
+    );
+    if (!state.chestStorage['chest_jungle_temple']) {
+      state.chestStorage['chest_jungle_temple'] = { ruby: 5, diamond: 4, obsidian: 6, gold: 150 };
+    }
+    r.npcs.push({ id: 'temple_keeper', name: 'Страж Храма', role: 'Древний Храм', sprite: 'jungle_warrior_boss', x: 5.5 * TILE_W, y: 4.8 * TILE_H });
   }
 }
 
@@ -748,13 +797,27 @@ function isPointBlocked(wx, wy, radius = 12, isJumping = false, isBoat = false) 
   const cur = curSceneData();
   const minX = TILE_W * 1.1, maxX = (cur.w - 1.1) * TILE_W;
   const minY = state.scene === 'interior' ? TILE_H * 1.8 : TILE_H * 1.1;
-  const maxY = (cur.h - 1.1) * TILE_H;
+  const maxY = state.scene === 'interior' ? (cur.h - 0.5) * TILE_H : (cur.h - 1.1) * TILE_H;
   if (wx < minX || wx > maxX || wy < minY || wy > maxY) return true;
 
   const tx = Math.floor(wx / TILE_W), ty = Math.floor(wy / TILE_H);
   const g = cur.ground[ty] && cur.ground[ty][tx];
   if (isBoat) return g !== 2 && g !== 14;
-  if (state.scene === 'interior') return false;
+  if (state.scene === 'interior') {
+    // Корректные коллизии стен и мебели внутри интерьеров (с проходом к выходу внизу по центру!)
+    const wallLeft = TILE_W * 1.45;
+    const wallRight = (cur.w - 1.45) * TILE_W;
+    const wallTop = TILE_H * 2.15;
+    const inExitCorridor = wx >= 6.4 * TILE_W && wx <= 9.6 * TILE_W;
+    const wallBottom = inExitCorridor ? (cur.h - 0.65) * TILE_H : (cur.h - 1.35) * TILE_H;
+    if (wx < wallLeft || wx > wallRight || wy < wallTop || wy > wallBottom) return true;
+    for (const b of cur.buildings) {
+      const bx1 = b.tx * TILE_W + 4, by1 = b.ty * TILE_H + 6;
+      const bx2 = (b.tx + b.w) * TILE_W - 4, by2 = (b.ty + b.h) * TILE_H - 4;
+      if (wx + radius > bx1 && wx - radius < bx2 && wy + radius > by1 && wy - radius < by2) return true;
+    }
+    return false;
+  }
   if (isMineScene() && g === 11) return true;
   if ((g === 2 || g === 12 || g === 14) && !hasBridgeAtTile(cur, tx, ty)) return true;
   // Подземный разлом (tile = 15): нельзя пройти пешком, но МОЖНО перепрыгнуть!

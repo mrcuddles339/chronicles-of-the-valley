@@ -1292,6 +1292,23 @@ app.post('/api/state/sync', requireAuth, (req, res) => {
   res.json({ ok: true, player: serializePlayerPublic(updated) });
 });
 
+app.post('/api/state/reset', requireAuth, (req, res) => {
+  const now = Date.now();
+  db.prepare(`
+    UPDATE players SET
+      furnace_lv = 1, furnace_star = 0, furnace_temper_stage = 0,
+      xp = 0, level = 1, max_mine_floor = 1,
+      resources_json = '{}', buildings_json = '[]', slots_json = '[]',
+      army_json = '[]', defense_json = '[]',
+      unit_levels_json = '{"infantry":1,"archer":1,"armored_car":1}',
+      tech_levels_json = '{"economy":0,"engineering":0,"military":0}',
+      tech_research_json = '{}', full_state_json = '{}',
+      drill_energy = 100, drill_updated_at = ?, updated_at = ?
+    WHERE user_id = ?
+  `).run(now, now, req.auth.userId);
+  res.json({ ok: true });
+});
+
 app.post('/api/rewards/claim', requireAuth, (req, res) => {
   const pending = safeJsonParse(req.playerRow.pending_rewards_json, []);
   if (!pending.length) return res.json({ ok: true, claimed: [] });

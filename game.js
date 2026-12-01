@@ -104,10 +104,21 @@ if (tg && typeof tg.onEvent === 'function') {
 resizeCanvas();
 
 function clientToCanvasCoords(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
   if (IS_MOBILE_DEVICE && document.body.classList.contains('force-landscape')) {
-    return { x: clientY, y: window.innerWidth - clientX };
+    const rw = Math.max(1, rect.width);
+    const rh = Math.max(1, rect.height);
+    return {
+      x: ((clientY - rect.top) / rh) * viewCssW,
+      y: ((rect.right - clientX) / rw) * viewCssH
+    };
   }
-  return { x: clientX, y: clientY };
+  const rw = Math.max(1, rect.width || viewCssW);
+  const rh = Math.max(1, rect.height || viewCssH);
+  return {
+    x: ((clientX - rect.left) / rw) * viewCssW,
+    y: ((clientY - rect.top) / rh) * viewCssH
+  };
 }
 
 // Расчёт растягивания комнаты интерьера 16x12 на 100% экрана (п. 18)
@@ -205,16 +216,13 @@ function drawUnifiedWideRavine(octx, cur, x, y, gx, gy) {
   const isEnd = info.part === 'end_up' || info.part === 'end_down' || info.part === 'end_left' || info.part === 'end_right';
   let sprName = 'ravine_grass_one_vertical';
   if (info.biome === 'snow') {
-    if (info.part === 'fork') sprName = 'ravine_fork_right_snow_vertical';
-    else if (isEnd) sprName = 'end_ravine_snow_vertical_down';
+    if (isEnd) sprName = 'end_ravine_snow_vertical_down';
     else sprName = hash % 2 === 0 ? 'ravine_winter_one_vertical' : 'ravine_winter_two_vertical';
   } else if (info.biome === 'land') {
-    if (info.part === 'fork') sprName = 'ravine_fork_left_land_vertical';
-    else if (isEnd) sprName = 'end_ravine_land_vertical_down';
+    if (isEnd) sprName = 'end_ravine_land_vertical_down';
     else sprName = hash % 2 === 0 ? 'ravine_land_one_vertical' : 'ravine_land_two_vertical';
   } else {
-    if (info.part === 'fork') sprName = 'ravine_fork_left_grass_vertical';
-    else if (isEnd) sprName = 'end_ravine_grass_vertical_down';
+    if (isEnd) sprName = 'end_ravine_grass_vertical_down';
     else sprName = hash % 2 === 0 ? 'ravine_grass_one_vertical' : 'ravine_grass_two_vertical';
   }
 
@@ -598,12 +606,8 @@ function drawSpriteAnchored(name, anchorX, anchorY, targetWidth, flipX = false) 
 }
 
 function drawContactShadow(cx, cy, rx, ry, alpha = 0.24) {
-  ctx.save();
-  ctx.fillStyle = `rgba(10, 12, 8, ${alpha})`;
-  ctx.beginPath();
-  ctx.ellipse(Math.round(cx), Math.round(cy), rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // Тени полностью отключены для всех объектов и персонажей (v15)
+  return;
 }
 
 // =========================================================================
@@ -662,22 +666,8 @@ function getDayPhaseInfo() {
 }
 
 function drawDynamicShadow(anchorX, anchorY, baseRx, heightPx) {
-  if (state.scene !== 'world') return;
-  const info = getDayPhaseInfo();
-  if (info.shadowAlpha <= 0.02) return;
-  const offX = info.shadowDx * heightPx * 0.38;
-  const offY = info.shadowDy * heightPx * 0.14;
-  const rx = Math.max(8, baseRx * (0.78 + info.shadowLen * 0.35));
-  const ry = Math.max(4, baseRx * 0.36);
-  const rot = Math.atan2(offY, offX || 0.01) * 0.25;
-  ctx.save();
-  ctx.translate(Math.round(anchorX + offX), Math.round(anchorY + offY));
-  ctx.rotate(rot);
-  ctx.fillStyle = `rgba(12, 16, 14, ${info.shadowAlpha.toFixed(3)})`;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // Динамические тени от зданий, деревьев, камней, кустов и персонажей отключены (v15)
+  return;
 }
 
 function drawNeatTag(cx, cy, mainText, subText = '', accentColor = '#fde68a') {
@@ -2354,9 +2344,12 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
   }
 
   // 1) Выход из интерьера (внизу по центру — прямо к двери того здания, в которое вошли!)
-  if (state.scene === 'interior' && Math.hypot(player.x - 8 * TILE_W, player.y - 10.6 * TILE_H) < 95) {
-    exitInteriorToWorld();
-    return;
+  if (state.scene === 'interior') {
+    const tappedExit = clickWx !== null && clickWy !== null && Math.hypot(clickWx - 8 * TILE_W, clickWy - 10.6 * TILE_H) < (IS_MOBILE_DEVICE ? 84 : 70);
+    if (tappedExit || Math.hypot(player.x - 8 * TILE_W, player.y - 10.6 * TILE_H) < 95) {
+      exitInteriorToWorld();
+      return;
+    }
   }
 
   // 2) Бродячий Торговец на воде
@@ -2369,9 +2362,21 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
   }
 
   // 2Б) Взаимодействие со ВСЕМИ зданиями и слотами — СТРОГО по прямому клику/тапу по самому зданию!
-  // Кнопка удара/действия (clickTx === null) НИКОГДА не открывает и не входит ни в одно здание!
+  // Расширенная область касания с учётом крыши 2.5D-спрайта и пальца на смартфоне.
   const isDirectTileTap = clickTx !== null && clickTy !== null;
-  const isTapInsideBuilding = (b) => isDirectTileTap && tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h;
+  const isTapInsideBuilding = (b) => {
+    if (!isDirectTileTap || !b) return false;
+    if (clickWx !== null && clickWy !== null) {
+      const pad = IS_MOBILE_DEVICE ? 24 : 12;
+      const roofPad = (b.h || 1) >= 2 ? (IS_MOBILE_DEVICE ? 46 : 34) : (IS_MOBILE_DEVICE ? 24 : 14);
+      const left = b.tx * TILE_W - pad;
+      const right = (b.tx + (b.w || 1)) * TILE_W + pad;
+      const top = b.ty * TILE_H - roofPad;
+      const bottom = (b.ty + (b.h || 1)) * TILE_H + pad;
+      return clickWx >= left && clickWx <= right && clickWy >= top && clickWy <= bottom;
+    }
+    return tx >= b.tx && tx < b.tx + (b.w || 1) && ty >= b.ty && ty < b.ty + (b.h || 1);
+  };
   const APPROACH_RADIUS = 115;
   const startAutoWalk = (targetX, targetY, onArrive) => {
     state.autoWalkTarget = { x: targetX, y: targetY, onArrive, startedAt: Date.now() };
@@ -2394,7 +2399,8 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
           SocialCoop.helpHostBuilding(clickedBaseBld.uid);
           return;
         }
-        if (clickedBaseBld.isDamaged) {
+        const bMaxHp = clickedBaseBld.maxHp || getBuildingMaxHp(clickedBaseBld);
+        if (clickedBaseBld.isDamaged || (typeof clickedBaseBld.hp === 'number' && clickedBaseBld.hp < bMaxHp && clickedBaseBld.type !== 'central_furnace')) {
           openBaseBuildingModal(clickedBaseBld.uid);
           return;
         }
@@ -2406,7 +2412,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
           togglePanel('tech');
           return;
         }
-        if (!clickedBaseBld.isConstructing && INTERIOR_BG_MAP[clickedBaseBld.type] && isHomeTownBuilding(clickedBaseBld)) {
+        if (!clickedBaseBld.isConstructing && INTERIOR_BG_MAP[clickedBaseBld.type] && canEnterBuildingInterior(clickedBaseBld)) {
           enterHomeBuildingInterior(clickedBaseBld.uid);
           return;
         }
@@ -2504,8 +2510,9 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
   // 6) Сундуки, Редкие сундуки, Склад добычи — СТРОГО по прямому клику по самому сундуку!
   const storageObj = isDirectTileTap ? cur.buildings.find(b => {
     if (b.type !== 'chest_box' && b.type !== 'rare_chest' && b.type !== 'loot_storage') return false;
-    const cxB = (b.tx + b.w / 2) * TILE_W, cyB = (b.ty + b.h / 2) * TILE_H;
-    return isTapInsideBuilding(b) && Math.hypot(player.x - cxB, player.y - cyB) < 125;
+    const cxB = (b.tx + (b.w || 1) / 2) * TILE_W, cyB = (b.ty + (b.h || 1) / 2) * TILE_H;
+    const maxDist = state.scene === 'interior' ? 190 : 135;
+    return isTapInsideBuilding(b) && Math.hypot(player.x - cxB, player.y - cyB) < maxDist;
   }) : null;
   if (storageObj) {
     if (storageObj.uid === 'rare_chest_mine_3') grantRelicIfNew('relic_mine');
@@ -2521,7 +2528,7 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     if (tower && slot === 'bow') { toggleClimbTower(tower); return; }
   }
 
-  // 8) Вход во ВСЕ здания (вкл. Дом Героя, Шахту и др.) — СТРОГО по прямому клику/тапу по самому зданию!
+  // 8) Вход во ВСЕ здания (вкл. Дом Героя, Шахту и 6 зданий в биомах!) + Починка любого повреждённого здания
   if (state.scene === 'world' && !state.isOnBoat && isDirectTileTap) {
     const clickedEnterBld = cur.buildings.find(b => isTapInsideBuilding(b));
     if (clickedEnterBld) {
@@ -2532,6 +2539,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         const distDoor = Math.hypot(player.x - doorX, player.y - doorY);
         const distCenter = Math.hypot(player.x - (clickedEnterBld.tx + clickedEnterBld.w / 2) * TILE_W, player.y - (clickedEnterBld.ty + clickedEnterBld.h / 2) * TILE_H);
         const enterFn = () => {
+          const bMaxHp = clickedEnterBld.maxHp || getBuildingMaxHp(clickedEnterBld);
+          if (clickedEnterBld.isDamaged || (typeof clickedEnterBld.hp === 'number' && clickedEnterBld.hp < bMaxHp)) {
+            openBaseBuildingModal(clickedEnterBld.uid);
+            return;
+          }
           if (clickedEnterBld.type === 'mine_entrance') {
             state.returnPos = { x: player.x, y: player.y + 24 };
             state.isMounted = false;
@@ -2539,14 +2551,15 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
             return;
           }
           if (cat.hasInterior || INTERIOR_BG_MAP[clickedEnterBld.type]) {
-            if (!isHomeTownBuilding(clickedEnterBld)) {
+            if (!canEnterBuildingInterior(clickedEnterBld)) {
               addFloatingText(player.x, player.y - 44, t('msg.interior_town_only'), '#fbbf24');
               return;
             }
             enterHomeBuildingInterior(clickedEnterBld.uid);
           }
         };
-        if (clickedEnterBld.type === 'mine_entrance' || cat.hasInterior || INTERIOR_BG_MAP[clickedEnterBld.type]) {
+        const isDamagedNonBase = Boolean(clickedEnterBld.isDamaged || (typeof clickedEnterBld.hp === 'number' && clickedEnterBld.hp < (clickedEnterBld.maxHp || getBuildingMaxHp(clickedEnterBld))));
+        if (isDamagedNonBase || clickedEnterBld.type === 'mine_entrance' || cat.hasInterior || INTERIOR_BG_MAP[clickedEnterBld.type]) {
           if (Math.min(distDoor, distCenter) > APPROACH_RADIUS) {
             startAutoWalk(doorX, doorY, enterFn);
             return;
@@ -2560,9 +2573,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
 
   // 9) Разговор с NPC — СТРОГО по прямому клику/тапу по самому жителю (кнопка удара/действия НЕ открывает диалоги!)
   if (clickWx !== null && clickWy !== null) {
+    const npcTapRadius = IS_MOBILE_DEVICE ? 54 : 42;
+    const npcNearRadius = state.scene === 'interior' ? 195 : 135;
     for (const npc of cur.npcs) {
-      const tappedNpc = Math.hypot(clickWx - npc.x, clickWy - (npc.y - 16)) < 38;
-      const nearNpc = Math.hypot(player.x - npc.x, player.y - npc.y) < 118;
+      const tappedNpc = Math.hypot(clickWx - npc.x, clickWy - (npc.y - 16)) < npcTapRadius;
+      const nearNpc = Math.hypot(player.x - npc.x, player.y - npc.y) < npcNearRadius;
       if (tappedNpc && nearNpc) {
         if (npc.id === 'marcus') openShopModal();
         else if (npc.id === 'doctor') openHospitalModal();
@@ -6152,11 +6167,145 @@ function openHospitalModal(silent = false) {
   m.classList.add('open');
 }
 
+function runBiomeNpcAction(actionId) {
+  const showErr = (key) => addFloatingText(player.x, player.y - 44, t('msg.missing_res', { name: getResName(key) }), '#f87171');
+  if (actionId === 'frost_trade') {
+    if ((state.coal || 0) < 10) { showErr('coal'); return; }
+    state.coal -= 10;
+    state.diamond = (state.diamond || 0) + 2;
+    state.mithril = (state.mithril || 0) + 1;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 46, '+2 💎 +1 ✨', '#38bdf8');
+  } else if (actionId === 'frost_shield') {
+    if ((state.gold || 0) < 20) { showErr('gold'); return; }
+    state.gold -= 20;
+    state.activeBuffs.shieldUntil = Date.now() + 180000;
+    SoundEngine.playJump();
+    addFloatingText(player.x, player.y - 46, t('biome_npc.buff_applied'), '#38bdf8');
+  } else if (actionId === 'hunter_meal') {
+    if ((state.gold || 0) < 12) { showErr('gold'); return; }
+    state.gold -= 12;
+    state.hp = Math.min(getPlayerMaxHp(), (state.hp || 0) + 45);
+    state.food = Math.min(100, (state.food || 0) + 55);
+    SoundEngine.playJump();
+    addFloatingText(player.x, player.y - 46, '+45 ❤️ +55 🍖', '#4ade80');
+  } else if (actionId === 'hunter_arrows') {
+    if ((state.gold || 0) < 15) { showErr('gold'); return; }
+    state.gold -= 15;
+    state.arrows = (state.arrows || 0) + 25;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 46, '+25 🏹', '#fde047');
+  } else if (actionId === 'caravan_sell_sand') {
+    if ((state.sand || 0) < 10) { showErr('sand'); return; }
+    state.sand -= 10;
+    state.gold = (state.gold || 0) + 45;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 46, '+45 🪙', '#fde047');
+  } else if (actionId === 'caravan_buy_steel') {
+    if ((state.gold || 0) < 35) { showErr('gold'); return; }
+    state.gold -= 35;
+    addCappedResource('steel', 6);
+    addCappedResource('parts', 4);
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 46, '+6 🔩 +4 ⚙️', '#60a5fa');
+  } else if (actionId === 'pyramid_mining_buff') {
+    if ((state.gold || 0) < 25) { showErr('gold'); return; }
+    state.gold -= 25;
+    state.activeBuffs.miningUntil = Date.now() + 240000;
+    SoundEngine.playJump();
+    addFloatingText(player.x, player.y - 46, t('biome_npc.buff_applied'), '#fbbf24');
+  } else if (actionId === 'shaman_heal') {
+    if ((state.gold || 0) < 18) { showErr('gold'); return; }
+    state.gold -= 18;
+    state.hp = getPlayerMaxHp();
+    state.food = 100;
+    state.activeBuffs.speedUntil = Date.now() + 180000;
+    SoundEngine.playJump();
+    addFloatingText(player.x, player.y - 46, t('biome_npc.healed_speed'), '#4ade80');
+  } else if (actionId === 'temple_trade') {
+    if ((state.wood || 0) < 15) { showErr('wood'); return; }
+    state.wood -= 15;
+    state.ruby = (state.ruby || 0) + 2;
+    state.medkits = (state.medkits || 0) + 1;
+    SoundEngine.playCraft();
+    addFloatingText(player.x, player.y - 46, '+2 ♦️ +1 🩹', '#f43f5e');
+  }
+  updateHUD();
+  saveGameProgress(false);
+}
+
 function openGenericNpcModal(npc, silent = false) {
   resetMovementInputs();
   if (!silent) SoundEngine.playMenuOpen();
   activeDialogContext = { type: 'npc', npc };
   const m = document.getElementById('dialogModal');
+  const biomeDialogs = {
+    frost_keeper: {
+      name: t('biome_npc.frost_keeper.name'),
+      role: t('biome_npc.frost_keeper.role'),
+      text: t('biome_npc.frost_keeper.text'),
+      btns: `
+        <button class="dlg-btn gold" onclick="runBiomeNpcAction('frost_trade')">${t('biome_npc.frost_keeper.btn_trade')}</button>
+        <button class="dlg-btn green" onclick="runBiomeNpcAction('frost_shield')">${t('biome_npc.frost_keeper.btn_buff')}</button>
+        <button class="dlg-btn" onclick="closeModal()">${t('common.exit')}</button>
+      `
+    },
+    winter_hunter_npc: {
+      name: t('biome_npc.winter_hunter.name'),
+      role: t('biome_npc.winter_hunter.role'),
+      text: t('biome_npc.winter_hunter.text'),
+      btns: `
+        <button class="dlg-btn green" onclick="runBiomeNpcAction('hunter_meal')">${t('biome_npc.winter_hunter.btn_meal')}</button>
+        <button class="dlg-btn gold" onclick="runBiomeNpcAction('hunter_arrows')">${t('biome_npc.winter_hunter.btn_arrows')}</button>
+        <button class="dlg-btn" onclick="closeModal()">${t('common.exit')}</button>
+      `
+    },
+    caravan_master: {
+      name: t('biome_npc.caravan_master.name'),
+      role: t('biome_npc.caravan_master.role'),
+      text: t('biome_npc.caravan_master.text'),
+      btns: `
+        <button class="dlg-btn gold" onclick="runBiomeNpcAction('caravan_sell_sand')">${t('biome_npc.caravan_master.btn_sell')}</button>
+        <button class="dlg-btn green" onclick="runBiomeNpcAction('caravan_buy_steel')">${t('biome_npc.caravan_master.btn_buy')}</button>
+        <button class="dlg-btn" onclick="closeModal()">${t('common.exit')}</button>
+      `
+    },
+    pyramid_scribe: {
+      name: t('biome_npc.pyramid_scribe.name'),
+      role: t('biome_npc.pyramid_scribe.role'),
+      text: t('biome_npc.pyramid_scribe.text'),
+      btns: `
+        <button class="dlg-btn gold" onclick="runBiomeNpcAction('pyramid_mining_buff')">${t('biome_npc.pyramid_scribe.btn_buff')}</button>
+        <button class="dlg-btn" onclick="closeModal()">${t('common.exit')}</button>
+      `
+    },
+    jungle_shaman: {
+      name: t('biome_npc.jungle_shaman.name'),
+      role: t('biome_npc.jungle_shaman.role'),
+      text: t('biome_npc.jungle_shaman.text'),
+      btns: `
+        <button class="dlg-btn green" onclick="runBiomeNpcAction('shaman_heal')">${t('biome_npc.jungle_shaman.btn_heal')}</button>
+        <button class="dlg-btn" onclick="closeModal()">${t('common.exit')}</button>
+      `
+    },
+    temple_keeper: {
+      name: t('biome_npc.temple_keeper.name'),
+      role: t('biome_npc.temple_keeper.role'),
+      text: t('biome_npc.temple_keeper.text'),
+      btns: `
+        <button class="dlg-btn gold" onclick="runBiomeNpcAction('temple_trade')">${t('biome_npc.temple_keeper.btn_trade')}</button>
+        <button class="dlg-btn" onclick="closeModal()">${t('common.exit')}</button>
+      `
+    }
+  };
+  const bSpec = npc && biomeDialogs[npc.id];
+  if (bSpec) {
+    document.getElementById('dlgName').textContent = `${bSpec.name} (${bSpec.role})`;
+    document.getElementById('dlgText').textContent = bSpec.text;
+    document.getElementById('dlgBtns').innerHTML = bSpec.btns;
+    m.classList.add('open');
+    return;
+  }
   document.getElementById('dlgName').textContent = `${getNpcDisplayName(npc)} (${getNpcRole(npc)})`;
   document.getElementById('dlgText').textContent = t('dlg.npc.text', { hero: getHeroDisplayName() });
   document.getElementById('dlgBtns').innerHTML = `
@@ -6376,7 +6525,7 @@ function updateBaseHudStrip() {
       raidChip.className = 'raid-chip active-raid';
       raidChip.textContent = t('raid.hud_active', { cnt: activeCnt });
     } else {
-      const remSec = Math.max(0, Math.ceil(((state.nextRaidAt || (Date.now() + 180000)) - Date.now()) / 1000));
+      const remSec = Math.max(0, Math.ceil(((state.nextRaidAt || (Date.now() + getNextRaidDelayMs())) - Date.now()) / 1000));
       raidChip.className = 'raid-chip';
       raidChip.textContent = t('raid.hud_timer', { time: formatDuration(remSec) });
     }
@@ -6824,6 +6973,32 @@ function renderTimerControlsHTML(b) {
   `;
 }
 
+function renderBaseStorageGridHTML() {
+  const caps = getStorageCaps();
+  const rates = getBaseProductionRates();
+  const list = ['coal', 'iron', 'steel', 'provisions', 'parts'];
+  return `
+    <div class="storage-col-head" style="margin:8px 0 4px;">📦 ${t('base.storage_in_panel')}</div>
+    <div class="base-storage-inline-grid">
+      ${list.map(key => {
+        const val = Math.floor(state[key] || 0);
+        const cap = caps[key] || 100;
+        const rate = rates[key] || 0;
+        return `
+          <div class="base-storage-inline-chip" title="${getResName(key)}: ${val}/${cap}">
+            <span class="bsi-lbl">${texIcon(key, 15)} ${getResName(key)}</span>
+            <span class="bsi-val ltr-num">${val}/${cap}${rate > 0 ? ` <small style="color:#6ee7b7;">+${rate.toFixed(0)}</small>` : ''}</span>
+          </div>
+        `;
+      }).join('')}
+      <div class="base-storage-inline-chip" title="${getResName('speedups')}">
+        <span class="bsi-lbl">⚡ ${getResName('speedups')}</span>
+        <span class="bsi-val ltr-num">${state.speedups || 0}</span>
+      </div>
+    </div>
+  `;
+}
+
 function renderBasePanel() {
   const body = document.getElementById('basePanelBody');
   if (!body) return;
@@ -6895,6 +7070,8 @@ function renderBasePanel() {
         <button class="dlg-btn" onclick="switchBaseTab('overview')">${t('panel.base.tab_overview')}</button>
       </div>
 
+      ${renderBaseStorageGridHTML()}
+
       ${underConst ? renderTimerControlsHTML(f) : (canUpgradeMore ? `
         <div class="tribes-hint">
           <div style="font-weight:900; color:#fde047; margin-bottom:5px;">⬆️ ${t('panel.base.upgrade_btn', { lv: nextLv, time: formatDuration(upgTime) })}</div>
@@ -6920,22 +7097,26 @@ function renderBasePanel() {
   if (activeBaseTab === 'building' && state.selectedBaseBuildingUid) {
     const b = scenes.world.buildings.find(x => x.uid === state.selectedBaseBuildingUid);
     if (!b) { activeBaseTab = 'overview'; renderBasePanel(); return; }
-    const def = BUILDINGS_CATALOG[b.type];
+    const def = BUILDINGS_CATALOG[b.type] || { maxLevel: 1 };
     const lv = Math.max(1, b.level || 1);
     const nextLv = lv + 1;
+    const isUpgradeable = Boolean(def.survivalBase);
     const maxLv = typeof EndgameSystem !== 'undefined' ? EndgameSystem.getBuildingDynamicMaxLevel(b.type) : (def.maxLevel || 10);
-    const canUpgrade = !b.isConstructing && nextLv <= maxLv;
+    const canUpgrade = isUpgradeable && !b.isConstructing && nextLv <= maxLv;
     const turretGateBlocked = b.type === 'trap_turret' && nextLv >= 3 && fLv < 4;
     const upgCost = canUpgrade ? getBaseBuildCost(b.type, nextLv) : {};
     const upgTime = canUpgrade ? getBaseBuildTimeSec(b.type, nextLv) : 0;
+    const bMaxHp = b.maxHp || getBuildingMaxHp(b);
+    const bCurHp = typeof b.hp === 'number' ? Math.max(0, Math.round(b.hp)) : bMaxHp;
+    const bNeedsRepair = Boolean(b.isDamaged || bCurHp < bMaxHp);
 
-    let extraInfo = '';
+    let extraInfo = `<span class="cost-chip">❤️ <span class="ltr-num">${bCurHp}/${bMaxHp}</span></span>`;
     if (Array.isArray(def.productionPerMin) && !b.isConstructing) {
       const p = def.productionPerMin[Math.min(def.productionPerMin.length - 1, lv - 1)] || {};
       const prodStr = Object.entries(p).map(([k, v]) => `+${(v * fs.prodMult).toFixed(1)} ${getResName(k)}/${t('common.min_short')}`).join(' · ');
       extraInfo += `<span class="cost-chip">⚙️ ${t('panel.base.prod_rate')}: ${prodStr}</span>`;
     }
-    if (b.type === 'warehouse' && !b.isConstructing) {
+    if (b.type === 'warehouse' && !b.isConstructing && def.storageBonus) {
       extraInfo += `<span class="cost-chip">📦 +${(def.storageBonus.coal || 70) * lv} ${t('panel.base.storage_bonus')}</span>`;
     }
     if (b.type === 'barracks' && !b.isConstructing) {
@@ -6951,6 +7132,8 @@ function renderBasePanel() {
       actionBtns += `<button class="dlg-btn green" onclick="EndgameSystem.claimAutoDrillRig()">⚙️ ${t('mine.auto_drill_btn')} (Fl.${state.maxMineFloor || 1})</button>`;
     } else if (b.type === 'tech_archive' && !b.isConstructing) {
       actionBtns += `<button class="dlg-btn gold" onclick="togglePanel('tech')">🔬 ${t('tech.panel_title')}</button>`;
+    } else if (b.type === 'clan_hall' && !b.isConstructing) {
+      actionBtns += `<button class="dlg-btn gold" onclick="openClanHub('clan')">🏰 ${getBuildingName('clan_hall')}</button>`;
     } else if (b.type === 'base_shop' && !b.isConstructing) {
       actionBtns += `<button class="dlg-btn gold" onclick="togglePanel(null); openShopModal()">${t('panel.base.open_shop')}</button>`;
     } else if (b.type === 'workshop' && !b.isConstructing) {
@@ -6966,32 +7149,34 @@ function renderBasePanel() {
     } else if (b.type === 'trap_minefield' && b.mineDepleted && !b.isConstructing) {
       actionBtns += `<button class="dlg-btn gold" onclick="rearmMinefield('${b.uid}')">${t('trap.rearm_btn')}</button>`;
     }
-    if (b.isDamaged) {
+    if (bNeedsRepair) {
       actionBtns += `<button class="dlg-btn green" onclick="repairBuilding('${b.uid}')">🔧 ${t('bld.repair_btn')}</button>`;
     }
-    if (!b.isConstructing && !b.isDamaged && INTERIOR_BG_MAP[b.type] && isHomeTownBuilding(b)) {
+    if (!b.isConstructing && !b.isDamaged && INTERIOR_BG_MAP[b.type] && canEnterBuildingInterior(b)) {
       actionBtns += `<button class="dlg-btn" onclick="enterHomeBuildingInterior('${b.uid}')">${t('panel.base.enter_interior')}</button>`;
     }
 
-    const repairBoxHtml = b.isDamaged ? `
+    const repairBoxHtml = bNeedsRepair ? `
       <div class="tribes-hint" style="border-color:#ef4444; background:rgba(127,29,29,0.28); margin-bottom:8px;">
-        <div style="font-weight:900; color:#fca5a5; margin-bottom:5px;">💥 ${t('bld.damaged_desc')}</div>
+        <div style="font-weight:900; color:#fca5a5; margin-bottom:5px;">🔧 ${t('bld.damaged_desc')} (${bCurHp}/${bMaxHp} HP)</div>
         <div class="ic-costs" style="margin-bottom:7px;">${formatCosts(getBuildingRepairCost(b))}</div>
         <button class="dlg-btn green" onclick="repairBuilding('${b.uid}')">🔧 ${t('bld.repair_btn')}</button>
       </div>
     ` : '';
+    const warehouseStorageHtml = b.type === 'warehouse' ? renderBaseStorageGridHTML() : '';
 
     body.innerHTML = `
       <div class="base-hero-box">
         <div class="base-hero-sprite">${texIcon(getBaseBuildingSprite(b), 58)}</div>
         <div style="flex:1; min-width:0;">
-          <div class="ic-title">${getBuildingName(b)} · ${t('panel.base.lv_badge', { lv: b.isConstructing ? (b.buildTargetLevel || 1) : lv })}</div>
+          <div class="ic-title">${getBuildingName(b)}${isUpgradeable ? ` · ${t('panel.base.lv_badge', { lv: b.isConstructing ? (b.buildTargetLevel || 1) : lv })}` : ''}</div>
           <div class="ic-meta">${getBuildingDesc(b.type)}</div>
           <div class="ic-costs">${extraInfo}</div>
         </div>
       </div>
 
       ${repairBoxHtml}
+      ${warehouseStorageHtml}
       ${isBuildingUnderConstruction(b) ? renderTimerControlsHTML(b) : (canUpgrade ? `
         <div class="tribes-hint">
           <div style="font-weight:900; color:#fde047; margin-bottom:5px;">⬆️ ${t('panel.base.upgrade_btn', { lv: nextLv, time: formatDuration(upgTime) })}</div>
@@ -7000,7 +7185,7 @@ function renderBasePanel() {
             ? `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: 4 })}</span>`
             : `<button class="dlg-btn green" onclick="startUpgradeBuilding('${b.uid}')">${t('panel.base.upgrade_btn', { lv: nextLv, time: formatDuration(upgTime) })}</button>`}
         </div>
-      ` : `<div class="tribes-hint" style="color:#6ee7b7;">✅ ${t('panel.base.max_level')}</div>`)}
+      ` : (isUpgradeable ? `<div class="tribes-hint" style="color:#6ee7b7;">✅ ${t('panel.base.max_level')}</div>` : ''))}
 
       <div class="dlg-btns" style="margin-top:8px;">${actionBtns}</div>
     `;
@@ -7095,8 +7280,13 @@ function renderBasePanel() {
     return;
   }
 
-  // Вкладка «База и Слоты» (overview)
-  const built = scenes.world.buildings.filter(b => BUILDINGS_CATALOG[b.type]?.survivalBase);
+  // Вкладка «База и Слоты» (overview) — включает все постройки базы, Дом Героя и любые повреждённые строения
+  const built = scenes.world.buildings.filter(b =>
+    BUILDINGS_CATALOG[b.type]?.survivalBase ||
+    (b.isPlayerOwned && (b.type === 'house' || b.type === 'loot_storage' || b.type === 'farmers_hut')) ||
+    b.isDamaged ||
+    (typeof b.hp === 'number' && b.hp < (b.maxHp || getBuildingMaxHp(b)))
+  );
   const freeSlots = (state.baseSlots || []).filter(sl => !sl.buildingUid);
   const depletedMines = built.filter(b => b.type === 'trap_minefield' && b.mineDepleted && !b.isConstructing);
 
@@ -7195,9 +7385,9 @@ function tickBaseEconomy() {
     state.hp = Math.min(getPlayerMaxHp(), state.hp + diff.hpRegenPerSec);
   }
 
-  // Таймер периодических Набегов на долину
+  // Таймер периодических Набегов на долину (каждые 15–20 минут)
   if (state.scene === 'world' && (state.activeRaidEnemies || []).length === 0) {
-    if (!state.nextRaidAt) state.nextRaidAt = Date.now() + (diff.raidIntervalSec || 180) * 1000;
+    if (!state.nextRaidAt) state.nextRaidAt = Date.now() + getNextRaidDelayMs();
     if (Date.now() >= state.nextRaidAt) {
       spawnValleyRaidWave(false);
     }
@@ -7355,7 +7545,7 @@ function claimOfflineRewards() {
 function enterHomeBuildingInterior(uid) {
   const b = scenes.world.buildings.find(x => x.uid === uid);
   if (!b) return;
-  if (!isHomeTownBuilding(b)) {
+  if (!canEnterBuildingInterior(b)) {
     addFloatingText(player.x, player.y - 44, t('msg.interior_town_only'), '#fbbf24');
     return;
   }
@@ -7461,6 +7651,36 @@ function renderInteriorUi() {
     actionBtns += `<button class="dlg-btn" onclick="healAllWoundedUnits(); renderInteriorUi();">🩹 ${t('army.heal_all')}</button>`;
   } else if (bType === 'tech_archive') {
     actionBtns += `<button class="dlg-btn gold" onclick="togglePanel('tech')">🔬 ${t('tech.panel_title')}</button>`;
+  } else if (typeof BIOME_INTERIOR_TYPES !== 'undefined' && BIOME_INTERIOR_TYPES.has(bType)) {
+    const roomNpc = (scenes.interior.npcs || [])[0];
+    if (roomNpc) {
+      actionBtns += `<button class="dlg-btn gold" onclick="openGenericNpcModal(scenes.interior.npcs[0])">💬 ${t('biome_npc.talk_btn')}</button>`;
+    }
+    const roomChest = (scenes.interior.buildings || []).find(cb => cb.type === 'rare_chest' || cb.type === 'chest_box');
+    if (roomChest) {
+      actionBtns += `<button class="dlg-btn green" onclick="(function(){ const cb = scenes.interior.buildings.find(x=>x.uid==='${roomChest.uid}'); if(cb?.relicGrant) grantRelicIfNew(cb.relicGrant); openChestModal('${roomChest.uid}', cb); })()">🧰 ${t('biome_npc.open_chest_btn')}</button>`;
+    }
+    if (bType === 'winter_hunter') {
+      actionBtns += `<button class="dlg-btn" onclick="state.hp=getPlayerMaxHp(); state.food=100; addFloatingText(player.x,player.y-44,t('msg.rested'),'#4ade80'); updateHUD();">🛏️ ${t('interior.rest_btn')}</button>`;
+    }
+  }
+
+  let interiorExtraHtml = '';
+  if (bType === 'warehouse') {
+    interiorExtraHtml += renderBaseStorageGridHTML();
+  }
+  if (b) {
+    const bMaxHp = b.maxHp || getBuildingMaxHp(b);
+    const bCurHp = typeof b.hp === 'number' ? Math.max(0, Math.round(b.hp)) : bMaxHp;
+    if (b.isDamaged || bCurHp < bMaxHp) {
+      interiorExtraHtml += `
+        <div class="tribes-hint" style="border-color:#ef4444; background:rgba(127,29,29,0.28); margin:8px 0;">
+          <div style="font-weight:900; color:#fca5a5; margin-bottom:4px;">🔧 ${t('bld.damaged_desc')} (${bCurHp}/${bMaxHp} HP)</div>
+          <div class="ic-costs" style="margin-bottom:6px;">${formatCosts(getBuildingRepairCost(b))}</div>
+          <button class="dlg-btn green" onclick="repairBuilding('${b.uid}'); renderInteriorUi();">🔧 ${t('bld.repair_btn')}</button>
+        </div>
+      `;
+    }
   }
 
   let housePetsHtml = '';
@@ -7490,7 +7710,7 @@ function renderInteriorUi() {
       housePetsHtml = `
         <div class="tribes-hint" style="margin-top:9px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
           <span>🐾 ${t('house.pets_empty')}</span>
-          <button class="dlg-btn gold" onclick="togglePanel('stars')">⭐ ${t('hud.btn_stars')}</button>
+          <button class="dlg-btn gold" onclick="togglePanel('stars')">${t('hud.btn_stars')}</button>
         </div>
       `;
     }
@@ -7524,6 +7744,7 @@ function renderInteriorUi() {
     ${tabsHtml}
     <div style="font-size:11px; color:#cbd5e1; margin-bottom:6px;">${getBuildingDesc(bType)}</div>
     ${prodInfo}
+    ${interiorExtraHtml}
     ${(!def.survivalBase || tab === 'functions')
       ? `<div class="dlg-btns">${actionBtns}</div>${housePetsHtml}`
       : upgradeSectionHtml}
@@ -7579,7 +7800,7 @@ function setGameDifficulty(diffKey, silent = false) {
   state.difficulty = diffKey;
   const spec = DIFFICULTY_SPECS[diffKey];
   if ((state.activeRaidEnemies || []).length === 0) {
-    state.nextRaidAt = Date.now() + spec.raidIntervalSec * 1000;
+    state.nextRaidAt = Date.now() + getNextRaidDelayMs();
   }
   if (!silent) {
     SoundEngine.playClick();
@@ -7659,7 +7880,7 @@ function spawnValleyRaidWave(isManual = false) {
     });
   }
 
-  state.nextRaidAt = Date.now() + (diff.raidIntervalSec || 180) * 1000;
+  state.nextRaidAt = Date.now() + getNextRaidDelayMs();
   SoundEngine.playAlert();
   addFloatingText(player.x, player.y - 58, t('raid.started_toast', { wave, count }), '#ef4444');
   updateBaseHudStrip();
@@ -7689,7 +7910,7 @@ function damageRaidEnemy(idx, dmg, killerGuard = null, isCrit = false) {
       addCappedResource('steel', wSteel);
       addCappedResource('parts', wParts);
       if (state.difficulty === 'hardcore' || state.raidWaveNum % 2 === 0) state.blueprints = (state.blueprints || 0) + 1;
-      state.nextRaidAt = Date.now() + (diff.raidIntervalSec || 180) * 1000;
+      state.nextRaidAt = Date.now() + getNextRaidDelayMs();
       SoundEngine.playCraft();
       addFloatingText(player.x, player.y - 56, t('raid.victory_toast', { wave: state.raidWaveNum, gold: wGold, steel: wSteel }), '#4ade80');
       saveGameProgress(false);
@@ -7708,7 +7929,12 @@ function getBuildingMaxHp(b) {
 
 function getBuildingRepairCost(b) {
   const lv = Math.max(1, b?.level || 1);
-  return { wood: 8 + lv * 4, stone: 6 + lv * 3, steel: lv >= 2 ? (lv * 2) : 0 };
+  // Символическая цена починки — в 4–5 раз дешевле прежней!
+  return {
+    wood: 2 + lv,
+    stone: 2 + lv,
+    steel: lv >= 3 ? Math.max(1, Math.floor(lv / 2)) : 0
+  };
 }
 
 function damageBaseBuilding(b, dmg) {
@@ -8021,7 +8247,7 @@ if (!state.keybinds) state.keybinds = { ...DEFAULT_KEYBINDS };
 if (!state.unitLevels) state.unitLevels = { infantry: 1, archer: 1, armored_car: 1 };
 if (!state.difficulty || !DIFFICULTY_SPECS[state.difficulty]) state.difficulty = 'normal';
 if (!Array.isArray(state.activeRaidEnemies)) state.activeRaidEnemies = [];
-if (!state.nextRaidAt) state.nextRaidAt = Date.now() + getDifficultySpec().raidIntervalSec * 1000;
+if (!state.nextRaidAt) state.nextRaidAt = Date.now() + getNextRaidDelayMs();
 
 unstuckEntitiesFromBuildings();
 completeFinishedConstructions();

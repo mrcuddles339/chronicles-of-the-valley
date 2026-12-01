@@ -155,11 +155,13 @@ function initTelegramFullscreen() {
   try {
     webApp.ready();
     webApp.expand();
-    if (typeof webApp.requestFullscreen === 'function') {
+    if (typeof webApp.requestFullscreen === 'function' && typeof webApp.isVersionAtLeast === 'function' && webApp.isVersionAtLeast('8.0')) {
       const p = webApp.requestFullscreen();
       if (p && typeof p.catch === 'function') p.catch(() => {});
     }
-    if (typeof webApp.disableVerticalSwipes === 'function') webApp.disableVerticalSwipes();
+    if (typeof webApp.disableVerticalSwipes === 'function' && typeof webApp.isVersionAtLeast === 'function' && webApp.isVersionAtLeast('7.7')) {
+      webApp.disableVerticalSwipes();
+    }
     if (typeof webApp.onEvent === 'function') {
       webApp.onEvent('safeAreaChanged', syncTelegramSafeAreas);
       webApp.onEvent('contentSafeAreaChanged', syncTelegramSafeAreas);
@@ -628,7 +630,7 @@ const SPRITE_PATHS = {
 
 // Все эндгейм-текстуры и Печь ур. 1–10 уже добавлены в assets/ (фолбэк пуст, грузим напрямую)
 const FUTURE_SPRITE_FALLBACKS = {};
-const ASSET_CACHE_VER = '14';
+const ASSET_CACHE_VER = '15';
 
 function resolveSpriteKey(rawName) {
   const aliased = ICON_ALIASES[rawName] || rawName;
@@ -964,7 +966,8 @@ const WARMUP_WORLD_SPRITES = [
   'marauder_raider', 'marauder_boss',
   'barracks_lv1', 'hangar_lv1', 'trap_spikes', 'trap_minefield', 'trap_turret_lv1',
   'unit_infantry_atk', 'unit_infantry_hurt', 'unit_archer_atk', 'unit_archer_hurt', 'unit_armored_car_atk', 'unit_armored_car_hurt',
-  'snow_one', 'sand_one', 'tavern_interior', 'forge_interior', 'warehouse_interior', 'barracks_interior', 'hangar_interior', 'characters_hut_interior'
+  'snow_one', 'sand_one', 'tavern_interior', 'forge_interior', 'warehouse_interior', 'barracks_interior', 'hangar_interior', 'characters_hut_interior',
+  'ice_citadel_interior', 'hunters_hut_interior', 'caravaneers_tent_interior', 'great_pyramid_interior', 'shamans_hut_interior', 'ancient_jungle_interior'
 ];
 
 let bgWarmupStarted = false;
@@ -1000,7 +1003,7 @@ function texIcon(rawKey, size = 20) {
   return `<img src="${src}" data-sprite-key="${name}" data-ext-step="0" data-retries="0" decoding="async" style="width:${size}px;height:${size}px;object-fit:contain;vertical-align:middle;" onerror="handleIconImgError(this)">`;
 }
 
-// Интерьеры ТОЛЬКО городских зданий базы игрока
+// Интерьеры городских зданий базы игрока И 6 особых зданий в биомах!
 const INTERIOR_BG_MAP = {
   house: 'characters_hut_interior',
   farmers_hut: 'farmers_hut_interior',
@@ -1016,16 +1019,32 @@ const INTERIOR_BG_MAP = {
   barracks: 'barracks_interior',
   hangar: 'hangar_interior',
   tech_archive: 'forge_interior',
-  hiring_house: 'tavern_interior'
+  hiring_house: 'tavern_interior',
+  // 6 зданий биомов с готовыми текстурами интерьера:
+  ice_citadel: 'ice_citadel_interior',
+  winter_hunter: 'hunters_hut_interior',
+  caravan_tent: 'caravaneers_tent_interior',
+  pyramid: 'great_pyramid_interior',
+  shamans_hut: 'shamans_hut_interior',
+  jungle_temple: 'ancient_jungle_interior'
 };
+
+const BIOME_INTERIOR_TYPES = new Set([
+  'ice_citadel', 'winter_hunter', 'caravan_tent', 'pyramid', 'shamans_hut', 'jungle_temple'
+]);
 
 function isHomeTownBuilding(b) {
   if (!b || b.tribeId) return false;
-  const blockedTypes = ['pyramid', 'caravan_tent', 'ice_citadel', 'shamans_hut', 'jungle_temple', 'winter_hunter'];
-  if (blockedTypes.includes(b.type)) return false;
+  if (BIOME_INTERIOR_TYPES.has(b.type)) return false;
   if (b.type.includes('_forest') || b.type.includes('_winter') || b.type.includes('_jungle') || b.type.includes('_desert')) return false;
   if (b.isPlayerOwned) return true;
   return b.tx >= 176 && b.tx <= 246 && b.ty >= 120 && b.ty <= 182;
+}
+
+function canEnterBuildingInterior(b) {
+  if (!b || b.tribeId) return false;
+  if (BIOME_INTERIOR_TYPES.has(b.type)) return true;
+  return isHomeTownBuilding(b);
 }
 
 // =========================================================================
@@ -1457,11 +1476,11 @@ const BUILDINGS_CATALOG = {
   loot_storage_jungle: { id: 'loot_storage_jungle', name: 'Склад Джунглей', sprite: 'loot_storage_jungle', w: 2, h: 2, hiddenInBuild: true, cost: {} },
   loot_storage_desert: { id: 'loot_storage_desert', name: 'Склад Песков', sprite: 'loot_storage_desert', w: 2, h: 2, hiddenInBuild: true, cost: {} },
 
-  pyramid: { id: 'pyramid', name: 'Великая Пирамида', sprite: 'great_pyramid', w: 4, h: 4, hasInterior: false, hiddenInBuild: true, cost: {} },
-  caravan_tent: { id: 'caravan_tent', name: 'Шатёр Караванщика', sprite: 'caravaneers_tent', w: 3, h: 3, hasInterior: false, hiddenInBuild: true, cost: {} },
-  ice_citadel: { id: 'ice_citadel', name: 'Ледяная Цитадель', sprite: 'ice_citadel', w: 4, h: 4, hasInterior: false, hiddenInBuild: true, cost: {} },
-  shamans_hut: { id: 'shamans_hut', name: 'Хижина Шамана', sprite: 'shamans_hut', w: 3, h: 3, hasInterior: false, hiddenInBuild: true, cost: {} },
-  jungle_temple: { id: 'jungle_temple', name: 'Храм Джунглей', sprite: 'ancient_jungle_temple', w: 4, h: 4, hasInterior: false, hiddenInBuild: true, cost: {} }
+  pyramid: { id: 'pyramid', name: 'Великая Пирамида', sprite: 'great_pyramid', w: 4, h: 4, hasInterior: true, hiddenInBuild: true, cost: {} },
+  caravan_tent: { id: 'caravan_tent', name: 'Шатёр Караванщика', sprite: 'caravaneers_tent', w: 3, h: 3, hasInterior: true, hiddenInBuild: true, cost: {} },
+  ice_citadel: { id: 'ice_citadel', name: 'Ледяная Цитадель', sprite: 'ice_citadel', w: 4, h: 4, hasInterior: true, hiddenInBuild: true, cost: {} },
+  shamans_hut: { id: 'shamans_hut', name: 'Хижина Шамана', sprite: 'shamans_hut', w: 3, h: 3, hasInterior: true, hiddenInBuild: true, cost: {} },
+  jungle_temple: { id: 'jungle_temple', name: 'Храм Джунглей', sprite: 'ancient_jungle_temple', w: 4, h: 4, hasInterior: true, hiddenInBuild: true, cost: {} }
 };
 
 // =========================================================================
@@ -2031,6 +2050,12 @@ const FURNACE_MODES = {
   overdrive: { id: 'overdrive', coalPerMinBase: 6.2, targetTemp: 34, prodMult: 1.45, heatRadiusTiles: 16.5, color: '#ef4444' }
 };
 
+function getNextRaidDelayMs() {
+  // Регулярные набеги каждые 15–20 минут (900–1200 секунд)
+  const sec = 900 + Math.floor(Math.random() * 301);
+  return sec * 1000;
+}
+
 function createDefaultState() {
   const tgName = tg?.initDataUnsafe?.user?.first_name || '';
   return {
@@ -2064,7 +2089,7 @@ function createDefaultState() {
     autoWalkTarget: null,
     interiorTab: 'functions',
     unitLevels: { infantry: 1, archer: 1, armored_car: 1 },
-    nextRaidAt: Date.now() + 900000,
+    nextRaidAt: Date.now() + getNextRaidDelayMs(),
     raidWaveNum: 0,
     activeRaidEnemies: [],
     activeExpedition: null,
@@ -2532,10 +2557,21 @@ function loadGameProgress(showToast = false) {
   } catch (e) { return false; }
 }
 
-function resetGameProgress() {
+async function resetGameProgress() {
   if (!confirm(t('panel.menu.reset_confirm'))) return;
   isResettingSave = true;
-  try { localStorage.removeItem(getScopedSaveKey()); } catch (e) {}
+  try {
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) {
+      await OnlineClient.api('/api/state/reset', 'POST', {});
+    }
+  } catch (e) {}
+  try {
+    localStorage.removeItem(getScopedSaveKey());
+    localStorage.removeItem(SAVE_KEY);
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith('valley_chronicles_save_')) localStorage.removeItem(k);
+    });
+  } catch (e) {}
   location.reload();
 }
 

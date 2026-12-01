@@ -2748,7 +2748,19 @@ body.in-mine .minimap-box {
   pointer-events: auto;
 }
 .personal-res-row {
+  pointer-events: none;
+}
+.personal-res-row > * {
   pointer-events: auto;
+}
+.hud-stage .action-cluster {
+  pointer-events: none;
+}
+.hud-stage .action-cluster > * {
+  pointer-events: auto;
+}
+.buffs-row {
+  pointer-events: none;
 }
 
 /* Главный контейнер HUD: безопасные отступы на ПК и гарантированный минимум от Dynamic Island */
@@ -2813,14 +2825,78 @@ body.force-landscape .hud-layer {
   pointer-events: none;
 }
 
-/* Правый верхний стек: 1. Квест · 2. Кнопки · 3. Миникарта в потоке */
+/* Правый верхний стек: 1. Квест + Меню · 2. Кнопки · 3. Миникарта в потоке */
+.weather-online-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.quest-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  max-width: 100%;
+  pointer-events: none;
+}
+.quest-menu-row > .quest-box,
+.quest-menu-row > .hud-btn {
+  pointer-events: auto;
+}
+.quest-menu-row .menu-inline-btn {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 4px 10px;
+}
+
 .hud-col-right .quest-box {
-  max-width: 440px;
+  max-width: 340px;
   font-size: 13px;
   padding: 5px 10px;
-  align-self: flex-end;
+  align-self: center;
   pointer-events: auto;
   cursor: pointer;
+}
+
+/* Компактная сетка ресурсов склада внутри окон Печи и Склада */
+.base-storage-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.base-storage-inline-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: #f8fafc;
+  overflow: hidden;
+  min-width: 0;
+}
+.base-storage-inline-chip .bsi-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #cbd5e1;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.base-storage-inline-chip .bsi-val {
+  font-weight: 900;
+  color: #fde68a;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hud-col-right .top-btn-row {
@@ -2829,6 +2905,9 @@ body.force-landscape .hud-layer {
   justify-content: flex-end;
   gap: 5px;
   max-width: 560px;
+  pointer-events: none;
+}
+.hud-col-right .top-btn-row > .hud-btn {
   pointer-events: auto;
 }
 
@@ -2879,11 +2958,20 @@ body.is-desktop-pc .mobile-only-btn {
     gap: 3px;
   }
   .hud-col-right {
-    max-width: 47%;
-    gap: 5px;
+    max-width: 48%;
+    gap: 4px;
+  }
+  .quest-menu-row {
+    gap: 4px;
+  }
+  .quest-menu-row .menu-inline-btn {
+    height: auto;
+    min-height: 25px;
+    padding: 3px 8px;
+    font-size: 11px;
   }
   .hud-col-right .quest-box {
-    max-width: 340px;
+    max-width: 245px;
     font-size: 11px;
     padding: 3px 8px;
   }
@@ -2918,4 +3006,54 @@ body.is-desktop-pc .mobile-only-btn {
 /* Внутри зданий скрываем лишний верхний HUD и миникарту */
 body.in-interior .hud-top-row {
   display: none !important;
+}
+
+/* =========================================================================
+   V15: ПЛАВНАЯ ПРОКРУТКА ВСЕХ ДЛИННЫХ МОДАЛЬНЫХ ОКОН НА ТЕЛЕФОНЕ И ПК
+   ========================================================================= */
+.panel-backdrop {
+  z-index: 600 !important;
+}
+.overlay-panel,
+.dialog-modal {
+  max-height: min(85dvh, calc(var(--vp-h, 100dvh) - 24px)) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y !important;
+  overscroll-behavior: contain;
+  pointer-events: auto !important;
+  padding-bottom: max(26px, env(safe-area-inset-bottom, 0px)) !important;
+  z-index: 620 !important;
+}
+.dialog-modal {
+  z-index: 660 !important;
+}
+.overlay-panel {
+  width: min(720px, calc(var(--vp-w, 100vw) - 20px)) !important;
+}
+.dialog-modal {
+  width: min(460px, calc(var(--vp-w, 100vw) - 20px)) !important;
+}
+.overlay-panel *,
+.dialog-modal * {
+  touch-action: pan-y;
+}
+.overlay-panel input[type="range"] {
+  touch-action: pan-x;
+}
+.interior-drawer {
+  max-height: min(68dvh, calc(var(--vp-h, 100dvh) - 110px));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.hud-stage .hotbar {
+  pointer-events: auto;
+  touch-action: pan-x;
+}
+.hud-stage .joystick-zone {
+  pointer-events: auto;
 }
