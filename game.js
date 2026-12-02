@@ -211,19 +211,19 @@ function drawRavineBiomeBackground(octx, cur, x, y, gx, gy) {
 function drawUnifiedWideRavine(octx, cur, x, y, gx, gy) {
   const info = (cur.ravines && cur.ravines[`${x},${y}`]) || null;
   if (!info || (info.lane && info.lane !== 'center')) return;
-  const hash = Math.abs((x * 73856093) ^ (y * 19349663));
+  const varIdx = info.variant !== undefined ? (info.variant ? 1 : 0) : 0;
 
   const isEnd = info.part === 'end_up' || info.part === 'end_down' || info.part === 'end_left' || info.part === 'end_right';
   let sprName = 'ravine_grass_one_vertical';
   if (info.biome === 'snow') {
     if (isEnd) sprName = 'end_ravine_snow_vertical_down';
-    else sprName = hash % 2 === 0 ? 'ravine_winter_one_vertical' : 'ravine_winter_two_vertical';
+    else sprName = varIdx === 0 ? 'ravine_winter_one_vertical' : 'ravine_winter_two_vertical';
   } else if (info.biome === 'land') {
     if (isEnd) sprName = 'end_ravine_land_vertical_down';
-    else sprName = hash % 2 === 0 ? 'ravine_land_one_vertical' : 'ravine_land_two_vertical';
+    else sprName = varIdx === 0 ? 'ravine_land_one_vertical' : 'ravine_land_two_vertical';
   } else {
     if (isEnd) sprName = 'end_ravine_grass_vertical_down';
-    else sprName = hash % 2 === 0 ? 'ravine_grass_one_vertical' : 'ravine_grass_two_vertical';
+    else sprName = varIdx === 0 ? 'ravine_grass_one_vertical' : 'ravine_grass_two_vertical';
   }
 
   if (!isSpriteReady(sprName)) return;
@@ -347,13 +347,17 @@ function buildTerrainChunk(cur, cx, cy) {
         continue;
       }
 
-      // Подземный разлом / трещина в Шахте (tile = 15): полноценная текстура разлома земли
+      // Подземный разлом / трещина в Шахте (tile = 15): чередуем 2 варианта текстуры разлома земли
       if (g === 15) {
-        if (isSpriteReady('ravine_land_one_vertical')) {
-          const rImg = SPRITES['ravine_land_one_vertical'];
+        const cMeta = cur.chasmMeta && cur.chasmMeta[`${x},${y}`];
+        const rKey = (cMeta && cMeta.variant === 1 && isSpriteReady('ravine_land_two_vertical'))
+          ? 'ravine_land_two_vertical'
+          : 'ravine_land_one_vertical';
+        if (isSpriteReady(rKey)) {
+          const rImg = SPRITES[rKey];
           const cxR = Math.max(2, Math.floor(rImg.naturalWidth * 0.05));
           const cyR = Math.max(2, Math.floor(rImg.naturalHeight * 0.05));
-          const horizChasm = Boolean((cur.ground[y]?.[x - 1] === 15 || cur.ground[y]?.[x + 1] === 15) && !(cur.ground[y - 1]?.[x] === 15 || cur.ground[y + 1]?.[x] === 15));
+          const horizChasm = cMeta ? (cMeta.dir === 'h') : Boolean((cur.ground[y]?.[x - 1] === 15 || cur.ground[y]?.[x + 1] === 15) && !(cur.ground[y - 1]?.[x] === 15 || cur.ground[y + 1]?.[x] === 15));
           octx.save();
           octx.translate(gx + TILE_W / 2, gy + TILE_H / 2);
           if (horizChasm) {
@@ -487,11 +491,184 @@ function buildTerrainChunk(cur, cx, cy) {
 }
 
 // =========================================================================
-// 2. БУФЕРИЗИРОВАННАЯ МИНИ-КАРТА (СКРЫТА В ЗДАНИЯХ, БЫСТРАЯ НА ТЕЛЕФОНАХ)
+// 2. ДЕТАЛИЗИРОВАННАЯ МИНИ-КАРТА И ПОЛНОЭКРАННАЯ ИНТЕРАКТИВНАЯ КАРТА (ZOOM/DRAG)
 // =========================================================================
+const FullscreenMap = {
+  open: false,
+  zoom: 1.0,
+  panX: 0,
+  panY: 0,
+  dragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  _bound: false,
+
+  openModal() {
+    if (state.scene === 'interior') return;
+    const modal = document.getElementById('fullscreenMapModal');
+    const backdrop = document.getElementById('panelBackdrop');
+    if (!modal) return;
+    this.open = true;
+    this.zoom = 1.15;
+    this.panX = 0;
+    this.panY = 0;
+    modal.classList.add('open');
+    if (backdrop) backdrop.classList.add('show');
+    this.bindControls();
+    this.render();
+  },
+
+  closeModal() {
+    this.open = false;
+    document.getElementById('fullscreenMapModal')?.classList.remove('open');
+    document.getElementById('panelBackdrop')?.classList.remove('show');
+  },
+
+  adjustZoom(delta) {
+    this.zoom = Math.max(0.8, Math.min(3.5, this.zoom + delta));
+    this.render();
+  },
+
+  bindControls() {
+    if (this._bound) return;
+    const cv = document.getElementById('fullscreenMapCanvas');
+    if (!cv) return;
+    this._bound = true;
+    cv.addEventListener('pointerdown', e => {
+      this.dragging = true;
+      this.dragStartX = e.clientX - this.panX;
+      this.dragStartY = e.clientY - this.panY;
+      try { cv.setPointerCapture(e.pointerId); } catch {}
+    });
+    cv.addEventListener('pointermove', e => {
+      if (!this.dragging) return;
+      this.panX = Math.max(-420, Math.min(420, e.clientX - this.dragStartX));
+      this.panY = Math.max(-320, Math.min(320, e.clientY - this.dragStartY));
+      this.render();
+    });
+    const endDrag = () => { this.dragging = false; };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
+    cv.addEventListener('wheel', e => {
+      e.preventDefault();
+      this.adjustZoom(e.deltaY < 0 ? 0.25 : -0.25);
+    }, { passive: false });
+  },
+
+  render() {
+    if (!this.open) return;
+    const cv = document.getElementById('fullscreenMapCanvas');
+    if (!cv) return;
+    const mctx = cv.getContext('2d');
+    const cw = cv.width, ch = cv.height;
+    mctx.clearRect(0, 0, cw, ch);
+    mctx.fillStyle = '#0c1624';
+    mctx.fillRect(0, 0, cw, ch);
+
+    if (minimapBufferDirty) rebuildMinimapBuffer();
+    mctx.save();
+    mctx.translate(cw / 2 + this.panX, ch / 2 + this.panY);
+    mctx.scale(this.zoom, this.zoom);
+    mctx.translate(-cw / 2, -ch / 2);
+
+    mctx.drawImage(minimapBufferCanvas, 0, 0, cw, ch);
+    drawMapEntitiesOnContext(mctx, cw, ch, true);
+    mctx.restore();
+  }
+};
+
 function toggleMinimapExpand() {
-  const box = document.getElementById('minimapBox');
-  if (box) box.classList.toggle('expanded');
+  FullscreenMap.openModal();
+}
+
+function drawMapEntitiesOnContext(mctx, mw, mh, detailed = false) {
+  const w = scenes.world;
+  if (!w) return;
+  const sx = mw / w.w;
+  const sy = mh / w.h;
+
+  // Все здания базы, руины и ориентиры
+  (w.buildings || []).forEach(b => {
+    if (b.type === 'fence' || b.type === 'stone_wall' || b.type === 'green_fence' || b.type === 'rails_track') return;
+    const bx = (b.tx + (b.w || 2) * 0.5) * sx;
+    const by = (b.ty + (b.h || 2) * 0.5) * sy;
+    if (b.type === 'central_furnace') {
+      mctx.fillStyle = '#fb923c';
+      mctx.fillRect(bx - (detailed ? 5 : 3), by - (detailed ? 5 : 3), detailed ? 10 : 6, detailed ? 10 : 6);
+    } else if (b.type === 'pyramid' || b.type === 'ice_citadel' || b.type === 'jungle_temple' || b.type === 'ancient_altar') {
+      mctx.fillStyle = '#c084fc';
+      mctx.beginPath(); mctx.arc(bx, by, detailed ? 5.5 : 2.6, 0, Math.PI * 2); mctx.fill();
+    } else if (b.isPlayerOwned || BUILDINGS_CATALOG[b.type]?.survivalBase) {
+      mctx.fillStyle = b.isDamaged ? '#ef4444' : '#fde047';
+      mctx.fillRect(bx - (detailed ? 2.8 : 1.4), by - (detailed ? 2.8 : 1.4), detailed ? 5.6 : 2.8, detailed ? 5.6 : 2.8);
+    }
+  });
+
+  // Лагеря племён
+  (state.tribes || []).forEach(tr => {
+    const explored = isTileExplored(tr.campTx + 2, tr.campTy + 2);
+    mctx.fillStyle = tr.captured ? '#3b82f6' : (tr.status === 'ally' ? '#10b981' : '#ef4444');
+    mctx.globalAlpha = explored ? 1.0 : 0.45;
+    mctx.beginPath();
+    mctx.arc((tr.campTx + 2) * sx, (tr.campTy + 2) * sy, detailed ? 6.5 : 3.2, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.globalAlpha = 1.0;
+  });
+
+  // Активное случайное мировое событие (повозка / метеорит / бродячий торговец)
+  if (typeof LivingWorld !== 'undefined' && LivingWorld.activeEvent) {
+    const ev = LivingWorld.activeEvent;
+    const ex = ev.tx * sx, ey = ev.ty * sy;
+    mctx.fillStyle = '#22d3ee';
+    mctx.strokeStyle = '#ffffff';
+    mctx.lineWidth = detailed ? 2 : 1.2;
+    mctx.beginPath();
+    mctx.arc(ex, ey, detailed ? 7 : 3.6, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.stroke();
+  }
+
+  // Набеги врагов
+  (state.activeRaidEnemies || []).forEach(re => {
+    mctx.fillStyle = '#ff2244';
+    mctx.beginPath();
+    mctx.arc((re.x / TILE_W) * sx, (re.y / TILE_H) * sy, detailed ? 4.2 : 2.1, 0, Math.PI * 2);
+    mctx.fill();
+  });
+
+  // Друзья в Кооперативе
+  if (typeof SocialCoop !== 'undefined' && SocialCoop.remotePeers) {
+    Object.values(SocialCoop.remotePeers).forEach(rp => {
+      if (rp.scene && rp.scene !== 'world') return;
+      mctx.fillStyle = '#38bdf8';
+      mctx.beginPath();
+      mctx.arc((rp.x / TILE_W) * sx, (rp.y / TILE_H) * sy, detailed ? 5 : 2.6, 0, Math.PI * 2);
+      mctx.fill();
+    });
+  }
+
+  // Клады (красный крест X)
+  (state.activeTreasures || []).forEach(tr => {
+    const tx = tr.tx * sx, ty = tr.ty * sy;
+    const sz = detailed ? 5.5 : 3.2;
+    mctx.strokeStyle = '#ef4444';
+    mctx.lineWidth = detailed ? 2.5 : 1.8;
+    mctx.beginPath();
+    mctx.moveTo(tx - sz, ty - sz); mctx.lineTo(tx + sz, ty + sz);
+    mctx.moveTo(tx + sz, ty - sz); mctx.lineTo(tx - sz, ty + sz);
+    mctx.stroke();
+  });
+
+  // Игрок
+  const px = (player.x / TILE_W) * sx;
+  const py = (player.y / TILE_H) * sy;
+  mctx.fillStyle = '#ffffff';
+  mctx.strokeStyle = '#000000';
+  mctx.lineWidth = detailed ? 2 : 1.4;
+  mctx.beginPath();
+  mctx.arc(px, py, detailed ? 6 : 3.2, 0, Math.PI * 2);
+  mctx.fill();
+  mctx.stroke();
 }
 
 function rebuildMinimapBuffer() {
@@ -502,14 +679,14 @@ function rebuildMinimapBuffer() {
   const sy = mh / w.h;
 
   minimapBufferCtx.clearRect(0, 0, mw, mh);
-  for (let y = 0; y < w.h; y += 3) {
-    for (let x = 0; x < w.w; x += 3) {
+  for (let y = 0; y < w.h; y += 2) {
+    for (let x = 0; x < w.w; x += 2) {
       const g = w.ground[y][x];
-      minimapBufferCtx.fillStyle = TERRAIN_BASE_COLORS[g] || '#4a7630';
-      minimapBufferCtx.fillRect(x * sx, y * sy, sx * 3.2, sy * 3.2);
+      minimapBufferCtx.fillStyle = g === 1 ? '#b8a992' : (g === 12 ? '#291f1a' : (g === 7 ? '#a5f3fc' : (TERRAIN_BASE_COLORS[g] || '#4a7630')));
+      minimapBufferCtx.fillRect(x * sx, y * sy, sx * 2.2, sy * 2.2);
       if (!isTileExplored(x, y)) {
-        minimapBufferCtx.fillStyle = 'rgba(10, 15, 28, 0.72)';
-        minimapBufferCtx.fillRect(x * sx, y * sy, sx * 3.2, sy * 3.2);
+        minimapBufferCtx.fillStyle = 'rgba(10, 15, 28, 0.56)';
+        minimapBufferCtx.fillRect(x * sx, y * sy, sx * 2.2, sy * 2.2);
       }
     }
   }
@@ -533,53 +710,8 @@ function renderMinimap() {
 
   if (minimapBufferDirty) rebuildMinimapBuffer();
   minimapCtx.drawImage(minimapBufferCanvas, 0, 0, mw, mh);
-
-  const w = scenes.world;
-  const sx = mw / w.w;
-  const sy = mh / w.h;
-
-  // Центр города
-  minimapCtx.fillStyle = '#fbbf24';
-  minimapCtx.fillRect(208 * sx, 148 * sy, 4.5, 4.5);
-
-  // Лагеря племён
-  state.tribes.forEach(tr => {
-    const explored = isTileExplored(tr.campTx + 2, tr.campTy + 2);
-    minimapCtx.fillStyle = tr.captured ? '#3b82f6' : (tr.status === 'ally' ? '#10b981' : '#ef4444');
-    minimapCtx.globalAlpha = explored ? 1.0 : 0.4;
-    minimapCtx.beginPath();
-    minimapCtx.arc((tr.campTx + 2) * sx, (tr.campTy + 2) * sy, 3.1, 0, Math.PI * 2);
-    minimapCtx.fill();
-    minimapCtx.globalAlpha = 1.0;
-  });
-
-  // Клады (красный крест X)
-  (state.activeTreasures || []).forEach(tr => {
-    const tx = tr.tx * sx, ty = tr.ty * sy;
-    minimapCtx.strokeStyle = '#ef4444';
-    minimapCtx.lineWidth = 2;
-    minimapCtx.beginPath();
-    minimapCtx.moveTo(tx - 3.5, ty - 3.5); minimapCtx.lineTo(tx + 3.5, ty + 3.5);
-    minimapCtx.moveTo(tx + 3.5, ty - 3.5); minimapCtx.lineTo(tx - 3.5, ty + 3.5);
-    minimapCtx.stroke();
-  });
-
-  // Гружёные вагонетки
-  (state.cargoTrains || []).forEach(ct => {
-    minimapCtx.fillStyle = '#fde047';
-    minimapCtx.fillRect((ct.x / TILE_W) * sx - 1.5, (ct.y / TILE_H) * sy - 1.5, 3, 3);
-  });
-
-  // Игрок
-  const px = (player.x / TILE_W) * sx;
-  const py = (player.y / TILE_H) * sy;
-  minimapCtx.fillStyle = '#ffffff';
-  minimapCtx.strokeStyle = '#000000';
-  minimapCtx.lineWidth = 1.4;
-  minimapCtx.beginPath();
-  minimapCtx.arc(px, py, 3, 0, Math.PI * 2);
-  minimapCtx.fill();
-  minimapCtx.stroke();
+  drawMapEntitiesOnContext(minimapCtx, mw, mh, false);
+  if (FullscreenMap.open) FullscreenMap.render();
 }
 
 // =========================================================================
@@ -1136,12 +1268,18 @@ function drawResourceSprite(r) {
     ctx.beginPath(); ctx.arc(cx, bottomY - 16, gr, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
+  if (r.isYoung && (r.wateredUntil || 0) > Date.now() && isSpriteReady('wet_soil_overlay')) {
+    drawSpriteAnchored('wet_soil_overlay', cx, bottomY + 4, TILE_W * 1.02);
+  }
   drawSpriteAnchored(spriteName, cx, bottomY, width);
 }
 
 function drawCropSprite(c) {
   const cx = (c.tx + 0.5) * TILE_W;
   const bottomY = (c.ty + 0.88) * TILE_H;
+  if ((c.wateredUntil || 0) > Date.now() && isSpriteReady('wet_soil_overlay')) {
+    drawSpriteAnchored('wet_soil_overlay', cx, bottomY + 5, TILE_W * 1.04);
+  }
   const stageSuffix = c.stage === 0 ? 'initial_stage' : (c.stage === 1 ? 'intermediate_stage' : 'final_stage');
   const prefix = (c.cropType === 'pumpkin' && c.stage === 0) ? 'pumpking_sprout' : `${c.cropType}_sprout`;
   drawSpriteAnchored(`${prefix}_${stageSuffix}`, cx, bottomY, TILE_W * 0.94);
@@ -1290,10 +1428,12 @@ function drawCharacterSprite(ch, isPlayer, interiorScale = null) {
     drawSpriteAnchored('player_boat', x, baseY + 12 + boatBob, 72 * kScale, flip);
   }
 
-  if (isPlayer && state.isMounted && state.activeMount) {
+  const isMountedNow = Boolean(isPlayer && state.isMounted && state.activeMount);
+  if (isMountedNow) {
     const mSpec = MOUNTS_CATALOG[state.activeMount];
     if (mSpec) {
-      drawSpriteAnchored(mSpec.sprite, x, baseY + 8 - ch.z, 76 * kScale, !flip);
+      // horse_fast.png смотрит ВПРАВО -> используем flip (НЕ !flip), чтобы всадник и конь ВСЕГДА смотрели в одну сторону!
+      drawSpriteAnchored(mSpec.sprite, x, baseY + 8 - ch.z, 76 * kScale, flip);
     }
   }
 
@@ -1303,7 +1443,16 @@ function drawCharacterSprite(ch, isPlayer, interiorScale = null) {
     ctx.filter = 'brightness(1.5) sepia(1) hue-rotate(-45deg) saturate(3)';
     player.hitFlash--;
   }
-  drawSpriteAnchored(spriteName, x, y + 6 * kScale, 50 * kScale, flip);
+  if (isMountedNow) {
+    // Обрезаем нижнюю треть ног всадника, чтобы герой естественно СИДЕЛ в седле (не стоял на спине лошади!)
+    const riderSeatY = baseY - (ch.z + 10) * kScale;
+    ctx.beginPath();
+    ctx.rect(x - 36 * kScale, riderSeatY - 68 * kScale, 72 * kScale, 50 * kScale);
+    ctx.clip();
+    drawSpriteAnchored(spriteName, x + (flip ? 3 : -3) * kScale, riderSeatY, 46 * kScale, flip);
+  } else {
+    drawSpriteAnchored(spriteName, x, y + 6 * kScale, 50 * kScale, flip);
+  }
 
   if (isPlayer && state.equippedArmor && state.equippedArmor !== 'none') {
     const armorSpec = ARMOR_SPECS[state.equippedArmor];
@@ -1620,14 +1769,21 @@ function renderGame() {
 
   const snapCamX = Math.round(camera.x * camera.zoom) / camera.zoom;
   const snapCamY = Math.round(camera.y * camera.zoom) / camera.zoom;
+  const lwShake = typeof LivingWorld !== 'undefined' ? LivingWorld.getCameraShakeOffset() : { x: 0, y: 0 };
+  const effZoom = camera.zoom * (typeof LivingWorld !== 'undefined' ? (LivingWorld.cameraZoom || 1) : 1);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = isMineScene() ? '#171514' : '#0b4f78';
   ctx.fillRect(0, 0, viewCssW, viewCssH);
 
   ctx.save();
+  if (effZoom !== camera.zoom) {
+    ctx.translate(viewCssW / 2, viewCssH / 2);
+    ctx.scale(effZoom / camera.zoom, effZoom / camera.zoom);
+    ctx.translate(-viewCssW / 2, -viewCssH / 2);
+  }
   ctx.scale(camera.zoom, camera.zoom);
-  ctx.translate(-snapCamX, -snapCamY);
+  ctx.translate(-snapCamX + lwShake.x, -snapCamY + lwShake.y);
 
   // 1) Постепенная прогрузка чанков (бюджет MAX_CHUNKS_PER_FRAME — без фризов!)
   const startCX = Math.max(0, Math.floor(snapCamX / (CHUNK_TILES * TILE_W)));
@@ -1774,6 +1930,10 @@ function renderGame() {
   queue.forEach(item => item.draw());
 
   if (typeof SocialCoop !== 'undefined') SocialCoop.drawRemotePeers(ctx);
+  if (typeof LivingWorld !== 'undefined') {
+    LivingWorld.renderWorldEvent(ctx, 0, 0);
+    LivingWorld.renderOverlayEffects(ctx, 0, 0);
+  }
   if (typeof drawMineCaveIns === 'function') drawMineCaveIns();
   drawProjectiles();
   drawCombatEffects();
@@ -2628,6 +2788,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     }
   }
 
+  // 9B) Взаимодействие со случайным мировым событием (Повозка / Метеорит / Бродячий торговец)
+  if (state.scene === 'world' && typeof LivingWorld !== 'undefined' && LivingWorld.interactActiveEvent()) {
+    return;
+  }
+
   // 10) Раскопка Клада Лопатой
   if (state.scene === 'world' && slot === 'shovel' && state.activeTreasures?.length > 0) {
     const tIdx = state.activeTreasures.findIndex(tr => Math.hypot(player.x - (tr.tx + 0.5) * TILE_W, player.y - (tr.ty + 0.5) * TILE_H) < 92);
@@ -2864,11 +3029,13 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       const an = state.animals[i];
       if (an.tamed) continue;
       if (Math.hypot(player.x - an.x, player.y - an.y) < 86) {
-        if (!isMeleeWeapon) { addFloatingText(an.x, an.y - 34, t('msg.need_weapon'), '#fbbf24'); return; }
+        // Животных можно убивать ЛЮБЫМ инструментом или оружием (меч, топор, кирка, лопата, мотыга) с гарантированным дропом!
         spendHunger(0.3);
         SoundEngine.playHitAnimal();
-        const dmg = Math.max(3, Math.round(5 * meleeTier * hungerMult));
+        const toolBonus = isMeleeWeapon ? meleeTier : Math.max(1, (state.pickTier || 1) * 0.75);
+        const dmg = Math.max(4, Math.round(5 * toolBonus * hungerMult));
         an.hp -= dmg; an.aggroTimer = 280;
+        if (typeof LivingWorld !== 'undefined') LivingWorld.triggerScreenShake(2.5, 110);
         if (an.hp <= 0) {
           state.animals.splice(i, 1);
           const hideDrop = (an.kind === 'polar_bear' || an.kind === 'tiger' || an.kind === 'deer') ? 2 : 1;
@@ -2916,10 +3083,21 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
       if (r.tool === 'axe') {
         if ((r.type === 'berry_bush' || r.type === 'bush') && typeof SoundManager !== 'undefined') SoundManager.playSfx('hit_bush', 70, 0.85, 340, 'gather');
         else SoundEngine.playHitWood();
+        if (typeof LivingWorld !== 'undefined') {
+          LivingWorld.spawnActionParticles('wood', rx, ry - 14, 6);
+          if (!r._birdsFlew && ['oak', 'pine', 'snow_pine', 'jungle_tree'].includes(r.type) && !r.isYoung) {
+            r._birdsFlew = true;
+            LivingWorld.spawnTreeBirds(rx, ry - 20, 2);
+          }
+        }
       } else {
         const isOreNode = r.type.includes('_rock') || r.type === 'mine_crystal_vein' || r.type === 'depth_relic_node';
         if (isOreNode && typeof SoundManager !== 'undefined') SoundManager.playSfx('hit_ore', 70, 0.85, 360, 'gather');
         else SoundEngine.playHitStone();
+        if (typeof LivingWorld !== 'undefined') {
+          LivingWorld.spawnActionParticles('stone', rx, ry - 12, 6);
+          LivingWorld.triggerScreenShake(2.5, 100);
+        }
       }
 
       const drillMult = (slot === 'drill' && isMineScene()) ? 1.75 : 1.0;
@@ -3077,6 +3255,42 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     addFloatingText(player.x, player.y - 38, `+2 ${getResName(cKey)}, +${seedBonus} ${getResName(seedKey)}`, '#facc15');
     if (typeof SocialCoop !== 'undefined' && SocialCoop.roomCode) SocialCoop.emitWorldEvent('crop_update', { crops: state.crops });
     updateHUD(); return;
+  }
+
+  if (slot === 'watering_can' && state.scene === 'world') {
+    const nearWater = Boolean(findNearestTileOfType(cur, ptx, pty, [2, 14], 2));
+    if (nearWater && (state.wateringCanWater || 0) < 10) {
+      state.wateringCanWater = 10;
+      if (typeof LivingWorld !== 'undefined') LivingWorld.spawnActionParticles('water', player.x, player.y, 10);
+      SoundEngine.playJump();
+      addFloatingText(player.x, player.y - 42, t('watering.refilled'), '#38bdf8');
+      updateHUD();
+      saveGameProgress(false);
+      return;
+    }
+    if ((state.wateringCanWater || 0) <= 0) {
+      addFloatingText(player.x, player.y - 42, t('watering.empty_hint'), '#fbbf24');
+      return;
+    }
+    const useTx = (clickTx !== null && Math.hypot((tx + 0.5) * TILE_W - player.x, (ty + 0.5) * TILE_H - player.y) <= 175) ? tx : ptx;
+    const useTy = (clickTy !== null && Math.hypot((tx + 0.5) * TILE_W - player.x, (ty + 0.5) * TILE_H - player.y) <= 175) ? ty : pty;
+    const cropTarget = state.crops.find(c => Math.abs(c.tx - useTx) <= 1 && Math.abs(c.ty - useTy) <= 1 && c.stage < 2);
+    const saplingTarget = cur.resources.find(r => r.isYoung && Math.abs(r.tx - useTx) <= 1 && Math.abs(r.ty - useTy) <= 1);
+    const targetObj = cropTarget || saplingTarget;
+    if (targetObj) {
+      state.wateringCanWater = Math.max(0, (state.wateringCanWater || 0) - 1);
+      targetObj.wateredUntil = Date.now() + 5 * 60 * 1000; // Влажная почва 5 мин -> рост 2.5×!
+      const wxT = (targetObj.tx + 0.5) * TILE_W, wyT = (targetObj.ty + 0.5) * TILE_H;
+      if (typeof LivingWorld !== 'undefined') LivingWorld.spawnActionParticles('water', wxT, wyT, 12);
+      SoundEngine.playJump();
+      addFloatingText(wxT, wyT - 26, `💧 ${t('watering.watered_boost')} (${state.wateringCanWater}/10)`, '#38bdf8');
+      if (typeof SocialCoop !== 'undefined' && SocialCoop.roomCode) SocialCoop.emitWorldEvent('crop_update', { crops: state.crops });
+      updateHUD();
+      saveGameProgress(false);
+    } else {
+      addFloatingText(player.x, player.y - 42, t('watering.no_target'), '#93c5fd');
+    }
+    return;
   }
 
   if (slot === 'hoe' && state.scene === 'world') {
@@ -4021,8 +4235,13 @@ function collectTribeTribute(tribeId) {
   renderTribesPanel(); saveGameProgress(false);
 }
 
-// Строительство (мост автоматически удаляет кувшинки под собой — п. 10!)
+// Строительство (мост автоматически удаляет кувшинки под собой — п. 10; в Шахте строительство СТРОГО запрещено!)
 function openBuildCatalog() {
+  if (typeof isMineScene === 'function' && isMineScene()) {
+    if (typeof showGameToast === 'function') showGameToast(t('mine.build_blocked'), 'warn', '⛏️');
+    else addFloatingText(player.x, player.y - 44, t('mine.build_blocked'), '#f87171');
+    return;
+  }
   resetMovementInputs();
   state.buildModeActive = true;
   state.buildSubMode = 'build';
@@ -4167,6 +4386,11 @@ function pushPlayerOutOfBuilding(b) {
 }
 
 function handleBuildMapTap(tx, ty) {
+  if (typeof isMineScene === 'function' && isMineScene()) {
+    exitBuildMode();
+    if (typeof showGameToast === 'function') showGameToast(t('mine.build_blocked'), 'warn', '⛏️');
+    return;
+  }
   const cur = curSceneData();
   if (state.buildSubMode === 'move') {
     if (!state.movingBuilding) {
@@ -4331,7 +4555,7 @@ function togglePanel(name) {
     SoundManager.stopLoopSfx('furnace', 110);
   }
 
-  const panels = ['base', 'tech', 'alchemy', 'market', 'clanHub', 'rewards', 'coop', 'rules', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'social', 'skills', 'pets', 'backpack', 'fishing'];
+  const panels = ['base', 'tech', 'alchemy', 'market', 'news', 'admin', 'clanHub', 'rewards', 'coop', 'rules', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'social', 'skills', 'pets', 'backpack', 'fishing'];
   panels.forEach(p => {
     const el = document.getElementById(`${p}Panel`);
     if (el) el.classList.toggle('open', state.activePanel === p);
@@ -5367,7 +5591,7 @@ function updateAllProjectiles(dt) {
               addFloatingText(an.x, an.y - 28, p.isFire ? `🔥🏹 -${p.dmg}` : `🏹 -${p.dmg}`, p.isFire ? '#fb923c' : '#38bdf8');
               if (an.hp <= 0) {
                 const hideDrop = (an.kind === 'polar_bear' || an.kind === 'tiger' || an.kind === 'deer') ? 2 : 1;
-                state.animals.splice(aIdx, 1); state.rawMeat += 2; state.res_hide = (state.res_hide || 0) + hideDrop; state.gold += 14; updateHUD();
+                state.animals.splice(aIdx, 1); state.rawMeat += 2; state.res_hide = (state.res_hide || 0) + hideDrop; state.gold += 14; state.xp += 12; syncPlayerLevel(); updateHUD();
               }
               break;
             }
@@ -5513,6 +5737,18 @@ function updateTribeUnitsAI(dt) {
       } else {
         if (u.vx < -0.05) u.facingLeft = true; else if (u.vx > 0.05) u.facingLeft = false;
         moveEntitySmart(u, u.vx * dt, u.vy * dt, 11);
+      }
+    }
+    // Мягкое расталкивание воинов (separation steering, dist < 34px), чтобы не слипались 1-в-1!
+    for (let j = i - 1; j >= 0; j--) {
+      const o = state.tribeUnits[j];
+      const dxS = u.x - o.x, dyS = u.y - o.y;
+      const dS = Math.hypot(dxS, dyS);
+      if (dS > 0.5 && dS < 34) {
+        const push = (34 - dS) * 0.14;
+        const nx = (dxS / dS) * push, ny = (dyS / dS) * push;
+        moveEntitySmart(u, nx, ny, 10);
+        moveEntitySmart(o, -nx, -ny, 10);
       }
     }
   }
@@ -6108,11 +6344,13 @@ setInterval(() => {
     }
   }
 
-  // 3) Логика мира / шахты (3 времени суток + авторегенерация ресурсов!)
+  // 3) Логика мира / шахты (3 времени суток + авторегенерация ресурсов + LivingWorld!)
   state.dayTimeSec = ((state.dayTimeSec ?? 180) + dt * 0.01667) % DAY_CYCLE_SEC;
+  if (typeof LivingWorld !== 'undefined') LivingWorld.update(dt / 60);
   if (uiRefreshTick === 0) {
     updateWeatherAndDayBadge();
     tickWorldResourceRespawns();
+    if (typeof EndgameSystem !== 'undefined' && isMineScene()) EndgameSystem.syncDrillEnergy();
   }
 
   if (state.scene === 'world') {
@@ -6209,10 +6447,18 @@ setInterval(() => {
 
     const cropMult = (1 + getSkillLevel('g_crops') * 0.35) * dt;
     state.crops.forEach(c => {
-      if (c.stage < 2) { c.timer += cropMult; if (c.timer >= 6800) { c.timer = 0; c.stage++; } }
+      if (c.stage < 2) {
+        const wBoost = (c.wateredUntil || 0) > nowMs ? 2.5 : 1.0;
+        c.timer += cropMult * wBoost;
+        if (c.timer >= 6800) { c.timer = 0; c.stage++; }
+      }
     });
     scenes.world.resources.forEach(r => {
-      if (r.isYoung) { r.growTimer = (r.growTimer || 0) + cropMult; if (r.growTimer >= 23800) { r.isYoung = false; r.hp = 5; r.maxHp = 5; } }
+      if (r.isYoung) {
+        const wBoost = (r.wateredUntil || 0) > nowMs ? 2.5 : 1.0;
+        r.growTimer = (r.growTimer || 0) + cropMult * wBoost;
+        if (r.growTimer >= 23800) { r.isYoung = false; r.hp = 5; r.maxHp = 5; }
+      }
     });
   } else if (isMineScene()) {
     if (typeof updateMineCaveIns === 'function') updateMineCaveIns(dt);
@@ -6542,7 +6788,8 @@ function triggerJump() {
   if (state.onTowerUid) { toggleClimbTower(); return; }
   if (state.isOnBoat) return;
   if (player.z === 0) {
-    player.vz = 9.2;
+    // Верхом на коне — мощный высокий прыжок (vz = 11.2), позволяющий перепрыгивать разломы/овраги!
+    player.vz = state.isMounted ? 11.2 : 9.2;
     const jumpCost = (state.isMounted && state.upgrades?.horse_saddle) ? 0.14 : 0.28;
     spendHunger(jumpCost);
     SoundEngine.playJump();
@@ -6613,7 +6860,7 @@ function adjustZoom(delta) {
 }
 
 window.addEventListener('wheel', e => {
-  if (e.target && e.target.closest && e.target.closest('.overlay-panel, .dialog-modal')) {
+  if (e.target && e.target.closest && e.target.closest('.overlay-panel, .dialog-modal, .interior-drawer, .modal-scroll, [data-scrollable="true"]')) {
     return;
   }
   e.preventDefault();
@@ -6623,13 +6870,25 @@ window.addEventListener('wheel', e => {
 function updateActionButtonUI() {
   const slot = getActiveHotbarTool();
   const icoEl = document.getElementById('actBtnIcon');
-  const txtEl = document.getElementById('actBtnText');
+  const btn = document.getElementById('mainActionBtn');
   const icoKey = slot.icon || 'empty';
   if (icoEl && icoEl.dataset.cur !== icoKey) {
     icoEl.dataset.cur = icoKey;
-    icoEl.innerHTML = slot.icon ? texIcon(slot.icon, 26) : '✋';
+    icoEl.innerHTML = slot.icon ? texIcon(slot.icon, 44) : '<span style="font-size:32px;line-height:1;">✋</span>';
   }
-  if (txtEl) txtEl.textContent = slot.name || t('common.hand');
+  if (btn) {
+    // Визуальный индикатор перезарядки лука (1.5с) прямо по круговой кнопке действия!
+    const isBowSlot = slot.id === 'bow' || slot.id === 'ammo_fire_arrows';
+    const elapsed = Date.now() - (state.lastBowShotAt || 0);
+    if (isBowSlot && elapsed >= 0 && elapsed < 1500) {
+      const pct = Math.min(100, Math.round((elapsed / 1500) * 100));
+      btn.classList.add('bow-reloading');
+      btn.style.setProperty('--bow-cd-pct', `${pct}%`);
+    } else if (btn.classList.contains('bow-reloading')) {
+      btn.classList.remove('bow-reloading');
+      btn.style.removeProperty('--bow-cd-pct');
+    }
+  }
 }
 
 // =========================================================================
@@ -7073,6 +7332,9 @@ function completeFinishedConstructions() {
         t('msg.build_completed', { name: getBuildingName(b), lv: b.level }),
         '#4ade80'
       );
+      if (typeof showGameToast === 'function') {
+        showGameToast(t('toast.building_upgraded', { name: getBuildingName(b), lv: b.level }), 'success', '🏗️');
+      }
       changed = true;
     }
   });
@@ -8171,6 +8433,9 @@ function repairBuilding(uid) {
   b.hp = b.maxHp;
   SoundEngine.playBuild();
   addFloatingText(player.x, player.y - 46, t('msg.building_repaired', { name: getBuildingName(b) }), '#4ade80');
+  if (typeof showGameToast === 'function') {
+    showGameToast(t('toast.building_repaired', { name: getBuildingName(b) }), 'success', '🔧');
+  }
   updateHUD();
   if (state.activePanel === 'base') renderBasePanel();
   saveGameProgress(false);
@@ -8261,6 +8526,18 @@ function updateValleyRaidEnemiesAI(dt) {
       if (bGoal) { gx = bGoal.x; gy = bGoal.y; }
     }
     moveUnitTowardsGoal(re, gx, gy, re.speed, dt, 12);
+    // Separation steering для рейдеров (dist < 34px), чтобы шли строем, а не сливались в 1 точку!
+    for (let j = i - 1; j >= 0; j--) {
+      const o = arr[j];
+      const dxS = re.x - o.x, dyS = re.y - o.y;
+      const dS = Math.hypot(dxS, dyS);
+      if (dS > 0.5 && dS < 34) {
+        const push = (34 - dS) * 0.15;
+        const nx = (dxS / dS) * push, ny = (dyS / dS) * push;
+        moveEntitySmart(re, nx, ny, 10);
+        moveEntitySmart(o, -nx, -ny, 10);
+      }
+    }
 
     if (target && Math.hypot(target.x - re.x, target.y - re.y) < 38 && re.attackCd <= 0) {
       re.attackCd = 34;
@@ -8457,6 +8734,9 @@ setFenceDir(state.fenceDir || 'v');
 snapCameraToScene();
 refreshAllLocalizedUI();
 syncHudLayoutVars();
+
+if (typeof LivingWorld !== 'undefined') LivingWorld.init();
+if (typeof AdminNews !== 'undefined') AdminNews.init();
 
 if (hasSaved) {
   checkOfflineEarnings();

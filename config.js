@@ -650,12 +650,31 @@ const SPRITE_PATHS = {
   potion_energy_brew: 'assets/potion_energy_brew.png',
   potion_healing_elixir: 'assets/potion_healing_elixir.png',
   potion_frost_shield: 'assets/potion_frost_shield.png',
-  potion_stone_skin: 'assets/potion_stone_skin.png'
+  potion_stone_skin: 'assets/potion_stone_skin.png',
+
+  // === V17: ОЖИВЛЕНИЕ МИРА, СОБЫТИЯ, ЛЕЙКА, ВЛАЖНАЯ ПОЧВА, ЧАСТИЦЫ И СОЦИАЛ ===
+  ambient_bird_fly_1: 'assets/ambient_bird_fly_1.png',
+  ambient_bird_fly_2: 'assets/ambient_bird_fly_2.png',
+  ambient_firefly: 'assets/ambient_firefly.png',
+  smoke_puff: 'assets/smoke_puff.png',
+  event_broken_wagon: 'assets/event_broken_wagon.png',
+  event_wagon_chest: 'assets/event_wagon_chest.png',
+  event_meteorite_crater: 'assets/event_meteorite_crater.png',
+  event_meteorite_ore: 'assets/event_meteorite_ore.png',
+  npc_wandering_merchant: 'assets/npc_wandering_merchant.png',
+  event_wandering_tent: 'assets/event_wandering_tent.png',
+  icon_base_like: 'assets/icon_base_like.png',
+  icon_gift_box: 'assets/icon_gift_box.png',
+  wood_chip_particle: 'assets/wood_chip_particle.png',
+  stone_spark_particle: 'assets/stone_spark_particle.png',
+  horse_dust_particle: 'assets/horse_dust_particle.png',
+  tool_watering_can: 'assets/tool_watering_can.png',
+  wet_soil_overlay: 'assets/wet_soil_overlay.png'
 };
 
 // Все эндгейм-текстуры и Печь ур. 1–10 уже добавлены в assets/ (фолбэк пуст, грузим напрямую)
 const FUTURE_SPRITE_FALLBACKS = {};
-const ASSET_CACHE_VER = '16b';
+const ASSET_CACHE_VER = '17';
 
 function resolveSpriteKey(rawName) {
   const aliased = ICON_ALIASES[rawName] || rawName;
@@ -1180,6 +1199,7 @@ const BASE_TOOLS_CATALOG = [
   { id: 'sword', name: 'Меч', icon: 'sword_inventory', alwaysOwned: true },
   { id: 'shovel', name: 'Лопата', icon: 'shovel_inventory', alwaysOwned: true },
   { id: 'hoe', name: 'Мотыга', icon: 'hoe_inventory', alwaysOwned: true },
+  { id: 'watering_can', name: 'Лейка', icon: 'tool_watering_can', countKey: 'hasWateringCan' },
   { id: 'bow', name: 'Лук', icon: 'bow_inventory', countKey: 'hasBow', ammoKey: 'arrows' },
   { id: 'fishing_rod', name: 'Удочка', icon: 'fishing_rod_inventory', countKey: 'hasFishingRod' },
   { id: 'boat_item', name: 'Лодка', icon: 'player_boat', countKey: 'hasBoat' },
@@ -1224,6 +1244,7 @@ const STORABLE_KEYS = [
   { key: 'arrows', name: 'Стрелы', ico: 'arrows' },
   { key: 'hasFishingRod', name: 'Удочка', ico: 'hasFishingRod' },
   { key: 'hasBoat', name: 'Деревянная Лодка', ico: 'hasBoat' },
+  { key: 'hasWateringCan', name: 'Садовая Лейка', ico: 'tool_watering_can' },
   { key: 'seed_wheat', name: 'Семена пшеницы', ico: 'seed_wheat' },
   { key: 'seed_carrot', name: 'Семена моркови', ico: 'seed_carrot' },
   { key: 'seed_pumpkin', name: 'Семена тыквы', ico: 'seed_pumpkin' },
@@ -1673,6 +1694,7 @@ const CRAFT_RECIPES = [
   { id: 'c_arrows', cat: 'tools', name: 'Колчан Стрел (×20)', icon: 'arrows_inventory', desc: '20 стрел для Боевого Лука', cost: { wood: 4, stone: 2 }, give: { arrows: 20 } },
   { id: 'c_rod', cat: 'tools', name: 'Удочка Рыбака', icon: 'fishing_rod_inventory', desc: 'Ловите рыбу и Карты Сокровищ у реки или Океана', cost: { wood: 6, iron: 1 }, give: { hasFishingRod: 1 } },
   { id: 'c_boat', cat: 'tools', name: 'Деревянная Лодка', icon: 'player_boat', desc: 'Плавание по рекам и Большому Океану', cost: { wood: 18, iron: 3 }, give: { hasBoat: 1 } },
+  { id: 'c_watering_can', cat: 'tools', name: 'Садовая Лейка', icon: 'tool_watering_can', desc: 'Набирается у воды (10 зарядов), поливает грядки и саженцы (ускоряет рост в 2.5×)', cost: { wood: 4, iron: 2 }, give: { hasWateringCan: 1, wateringCanWater: 10 } },
   { id: 'c_iron_tools', cat: 'tools', name: 'Железный Инструмент (Ур.2)', icon: 'axe_inventory', desc: 'Усиливает Топор, Кирку и Меч до уровня 2', cost: { wood: 8, iron: 10 }, upgrade: { key: 'allTools', val: 2 } },
   { id: 'c_obs_tools', cat: 'tools', name: 'Обсидиановый Набор (Ур.3)', icon: 'diamond_obsidian_pickaxe', desc: 'Усиливает Топор, Кирку и Меч до уровня 3', cost: { iron: 8, obsidian: 10 }, upgrade: { key: 'allTools', val: 3 } },
   { id: 'c_mith_tools', cat: 'tools', name: 'Мифриловый Набор (Ур.4)', icon: 'chieftains_mithril_blade', desc: 'Максимальная мощь Топора, Кирки и Меча (Ур.4)', cost: { diamond: 6, mithril: 10 }, upgrade: { key: 'allTools', val: 4 } },
@@ -2282,6 +2304,7 @@ function createDefaultState() {
     statusEffects: { poisonUntil: 0, burnUntil: 0 },
     lastBowShotAt: 0,
     torches: 4, medkits: 1, arrows: 0, hasBow: 0, hasFishingRod: 0, hasBoat: 0,
+    hasWateringCan: 0, wateringCanWater: 0, savedAt: 0, dayTimeOffsetMs: 0,
     fenceItems: 0, chestItems: 0, treasureMaps: 0,
 
     // Механика Центральной Печи, слотов базы и офлайн-добычи
@@ -2391,7 +2414,7 @@ function getReputationInfo() {
 // ТОЛЬКО инструменты/оружие (вкл. лук, обычные и огненные стрелы), семена/саженцы, еда, зелья, ремкомплекты, аптечки и факелы!
 // Новые ресурсы биомов (кварцевый песок, смола, кристаллы, травы, волокно, сок, шкуры, ягоды) и материалы (стекло, верёвка, кожа) — СТРОГО запрещены в хотбаре!
 const HOTBAR_ALLOWED_IDS = new Set([
-  'axe', 'pickaxe', 'drill', 'sword', 'shovel', 'hoe', 'bow', 'arrows', 'ammo_fire_arrows', 'fishing_rod', 'boat_item',
+  'axe', 'pickaxe', 'drill', 'sword', 'shovel', 'hoe', 'watering_can', 'bow', 'arrows', 'ammo_fire_arrows', 'fishing_rod', 'boat_item',
   'seed_wheat', 'seed_carrot', 'seed_pumpkin', 'seed_strawberry',
   'seed_berry', 'seed_oak', 'seed_pine', 'seed_winter_pine', 'seed_palm',
   'bread', 'cookedMeat', 'cheese', 'meatCarrots', 'pumpkinSoup', 'strawberryPie', 'cookedFish',
@@ -2404,6 +2427,7 @@ function normalizeHotbarItemId(rawId) {
   if (!rawId) return null;
   const raw = String(rawId);
   if (raw === 'item_repair_kit') return 'item_repair_kit';
+  if (raw === 'tool_watering_can' || raw === 'hasWateringCan') return 'watering_can';
   const id = raw.startsWith('item_') ? raw.slice(5) : raw;
   if (id === 'seeds') return 'seed_wheat';
   if (id === 'torches') return 'torch';
@@ -2658,8 +2682,11 @@ function getScopedSaveKey() {
 function saveGameProgress(showToast = false) {
   if (isResettingSave) return;
   try {
-    state.lastVisitAt = Date.now();
+    const nowTs = Date.now();
+    state.lastVisitAt = nowTs;
+    state.savedAt = nowTs;
     const payload = {
+      savedAt: nowTs,
       state: {
         ...state,
         floatingTexts: [],

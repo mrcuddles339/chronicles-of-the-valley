@@ -5,6 +5,7 @@
 
 function isCurrentPlayerAdmin() {
   try {
+    if (typeof AdminNews !== 'undefined' && AdminNews.isAdminSession) return true;
     if (typeof OnlineClient !== 'undefined' && OnlineClient.profile && OnlineClient.profile.isAdmin) {
       return true;
     }
@@ -226,6 +227,7 @@ function repairBuildingWithKit(uid) {
   b.hp = b.maxHp;
   SoundEngine.playBuild();
   addFloatingText(player.x, player.y - 46, t('msg.repaired_with_kit', { name: getBuildingName(b) }), '#4ade80');
+  if (typeof showGameToast === 'function') showGameToast(t('toast.building_repaired', { name: getBuildingName(b) }), 'success', '🔧');
   updateHUD();
   if (state.activePanel === 'base') renderBasePanel();
   if (state.scene === 'interior') renderInteriorUi();
@@ -331,18 +333,25 @@ function brewAlchemyPotion(id) {
 }
 
 // =========================================================================
-// «РЫНОК ДОЛИНЫ» И «ДОСКА ОБЪЯВЛЕНИЙ» (ЛОТЫ КАРАВАНЩИКОВ + SQLITE)
+// «ТОРГОВАЯ ЛАВКА» И МЕЖИГРОЦКИЙ «РЫНОК ДОЛИНЫ» (HAY DAY P2P + NPC + ВИТРИНА)
 // =========================================================================
 const ValleyMarket = {
-  activeTab: 'market', // 'market' | 'board'
+  activeTab: 'p2p',       // 'merchant' (Лавка торговца) | 'p2p' (Рынок Долины)
+  activeSubTab: 'board',  // 'board' (Доска объявлений) | 'stall' (Моя витрина)
   activeCat: 'all',
   prices: {},
-  lots: [],
+  boardListings: [],
+  myStall: [],
+  marketSlots: 3,
+  lastPromoteAt: 0,
   nextRefreshAt: 0,
-  loading: false,
+  _autoRefreshTimer: null,
+  // Форма выставления лота на свою витрину
+  draftItemId: 'wood',
+  draftQty: 5,
+  draftPricePct: 100,
 
   getTimeBucket() {
-    // Обновление рыночных котировок каждые 30 минут
     return Math.floor(Date.now() / (30 * 60 * 1000));
   },
 
@@ -351,8 +360,7 @@ const ValleyMarket = {
     const out = {};
     VALLEY_MARKET_CATALOG.forEach((item, idx) => {
       const seed = Math.abs(Math.sin((bucket + 1) * 12.9898 + (idx + 1) * 78.233) * 43758.5453);
-      const frac = seed - Math.floor(seed); // 0..1
-      // Строгий коридор цен 50% – 200% (0.50 .. 2.00)
+      const frac = seed - Math.floor(seed);
       const mult = Number((0.50 + frac * 1.50).toFixed(2));
       out[item.id] = {
         mult,
@@ -363,67 +371,86 @@ const ValleyMarket = {
     return out;
   },
 
-  generateLocalCaravanLots() {
-    const bucket = this.getTimeBucket();
+  generateOfflineBoardListings() {
+    const bucket = Math.floor(Date.now() / (3 * 60 * 1000));
     const pool = [
-      { itemId: 'res_quartz_sand', qty: 6, price: 62, minFurnaceLv: 2, caravanKey: 'desert' },
-      { itemId: 'res_cactus_juice', qty: 4, price: 54, minFurnaceLv: 3, caravanKey: 'desert' },
-      { itemId: 'res_medicinal_herbs', qty: 5, price: 72, minFurnaceLv: 3, caravanKey: 'jungle' },
-      { itemId: 'res_tree_resin', qty: 5, price: 64, minFurnaceLv: 2, caravanKey: 'jungle' },
-      { itemId: 'res_frost_crystal', qty: 3, price: 78, minFurnaceLv: 4, caravanKey: 'winter' },
-      { itemId: 'mat_glass', qty: 3, price: 74, minFurnaceLv: 3, caravanKey: 'desert' },
-      { itemId: 'mat_tanned_leather', qty: 3, price: 96, minFurnaceLv: 3, caravanKey: 'winter' },
-      { itemId: 'item_repair_kit', qty: 2, price: 88, minFurnaceLv: 3, caravanKey: 'valley' },
-      { itemId: 'potion_energy_brew', qty: 1, price: 92, minFurnaceLv: 6, caravanKey: 'alchemist' },
-      { itemId: 'potion_healing_elixir', qty: 1, price: 108, minFurnaceLv: 6, caravanKey: 'alchemist' },
-      { itemId: 'potion_frost_shield', qty: 1, price: 118, minFurnaceLv: 7, caravanKey: 'winter' },
-      { itemId: 'potion_stone_skin', qty: 1, price: 132, minFurnaceLv: 7, caravanKey: 'alchemist' }
+      { item_id: 'wood', quantity: 10, seller_name: 'Староста Дубровки', fLv: 1, base: 3 },
+      { item_id: 'stone', quantity: 8, seller_name: 'Кузнец Каменной Долины', fLv: 1, base: 4 },
+      { item_id: 'coal', quantity: 8, seller_name: 'Купец Северного форта', fLv: 1, base: 6 },
+      { item_id: 'res_quartz_sand', quantity: 6, seller_name: 'Караванщик Оазиса', fLv: 2, base: 12 },
+      { item_id: 'res_cactus_juice', quantity: 4, seller_name: 'Караванщик Оазиса', fLv: 3, base: 15 },
+      { item_id: 'res_medicinal_herbs', quantity: 5, seller_name: 'Травница из Джунглей', fLv: 3, base: 16 },
+      { item_id: 'res_frost_crystal', quantity: 3, seller_name: 'Купец Северного форта', fLv: 4, base: 28 },
+      { item_id: 'mat_glass', quantity: 3, seller_name: 'Алхимик Цитадели', fLv: 3, base: 26 },
+      { item_id: 'item_repair_kit', quantity: 2, seller_name: 'Кузнец Каменной Долины', fLv: 3, base: 48 },
+      { item_id: 'potion_energy_brew', quantity: 1, seller_name: 'Алхимик Цитадели', fLv: 6, base: 95 }
     ];
-    const picked = [];
-    const startIdx = bucket % pool.length;
-    for (let i = 0; i < 6; i++) {
-      const spec = pool[(startIdx + i * 2) % pool.length];
-      picked.push({
-        id: `local_${bucket}_${i}`,
-        itemId: spec.itemId,
-        qty: spec.qty,
-        priceGold: spec.price,
-        minFurnaceLv: spec.minFurnaceLv,
-        caravanKey: spec.caravanKey,
-        sold: Boolean(state._boughtLocalLots?.[`local_${bucket}_${i}`])
-      });
-    }
-    return picked;
+    return pool.map((p, i) => {
+      const id = `off_${bucket}_${i}`;
+      const mult = 0.8 + ((bucket + i * 3) % 6) * 0.12;
+      const ppu = Math.max(1, Math.round(p.base * mult));
+      return {
+        id,
+        seller_id: `npc_${i}`,
+        seller_name: p.seller_name,
+        is_npc: 1,
+        item_id: p.item_id,
+        quantity: p.quantity,
+        price_per_unit: ppu,
+        total_price: ppu * p.quantity,
+        required_furnace_level: p.fLv,
+        is_promoted: i === 0 ? 1 : 0,
+        status: state._boughtLocalLots?.[id] ? 'sold' : 'active'
+      };
+    }).filter(x => x.status === 'active');
   },
 
   async fetchState() {
     this.prices = this.computeLocalPrices();
-    this.nextRefreshAt = (this.getTimeBucket() + 1) * 30 * 60 * 1000;
+    this.nextRefreshAt = Date.now() + 3 * 60 * 1000;
     if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) {
-      this.loading = true;
-      const data = await OnlineClient.api('/api/market/state', 'GET');
-      this.loading = false;
-      if (data && data.ok) {
-        if (data.prices && Object.keys(data.prices).length > 0) this.prices = data.prices;
-        if (Array.isArray(data.lots)) this.lots = data.lots;
-        if (data.nextRefreshAt) this.nextRefreshAt = data.nextRefreshAt;
+      const r = await OnlineClient.api('/api/market/listings', 'GET');
+      if (r && r.ok && r.data?.ok) {
+        this.boardListings = Array.isArray(r.data.board) ? r.data.board : [];
+        this.myStall = Array.isArray(r.data.myStall) ? r.data.myStall : [];
+        this.marketSlots = Math.max(3, Math.min(8, Number(r.data.marketSlots || 3)));
+        this.lastPromoteAt = Number(r.data.lastPromoteAt || 0);
         if (state.activePanel === 'market') this.render();
         return;
       }
     }
-    this.lots = this.generateLocalCaravanLots();
+    this.boardListings = this.generateOfflineBoardListings();
+    if (!Array.isArray(this.myStall)) this.myStall = [];
     if (state.activePanel === 'market') this.render();
   },
 
-  open(tab = 'market') {
-    this.activeTab = tab === 'board' ? 'board' : 'market';
+  open(tab = 'p2p', subTab = 'board') {
+    if (tab === 'board') { this.activeTab = 'p2p'; this.activeSubTab = 'board'; }
+    else if (tab === 'stall') { this.activeTab = 'p2p'; this.activeSubTab = 'stall'; }
+    else if (tab === 'merchant' || tab === 'market') { this.activeTab = 'merchant'; }
+    else { this.activeTab = 'p2p'; this.activeSubTab = subTab || 'board'; }
     togglePanel('market');
     this.fetchState();
+    if (!this._autoRefreshTimer) {
+      this._autoRefreshTimer = setInterval(() => {
+        if (state?.activePanel === 'market' && this.activeTab === 'p2p') this.fetchState();
+      }, 3 * 60 * 1000);
+    }
   },
 
   switchTab(tab) {
     SoundEngine.playClick();
-    this.activeTab = tab === 'board' ? 'board' : 'market';
+    if (tab === 'board') { this.activeTab = 'p2p'; this.activeSubTab = 'board'; }
+    else if (tab === 'stall') { this.activeTab = 'p2p'; this.activeSubTab = 'stall'; }
+    else if (tab === 'merchant' || tab === 'market') { this.activeTab = 'merchant'; }
+    else { this.activeTab = 'p2p'; }
+    this.render();
+    if (this.activeTab === 'p2p') this.fetchState();
+  },
+
+  switchSubTab(sub) {
+    SoundEngine.playClick();
+    this.activeSubTab = sub === 'stall' ? 'stall' : 'board';
     this.render();
   },
 
@@ -431,6 +458,26 @@ const ValleyMarket = {
     SoundEngine.playClick();
     this.activeCat = cat;
     this.render();
+  },
+
+  buyWateringCan() {
+    if (state.hasWateringCan) {
+      showGameToast(t('watering.already_owned'), 'info', '🚿');
+      return;
+    }
+    const cost = 45;
+    if ((state.gold || 0) < cost && !isCurrentPlayerAdmin()) {
+      addFloatingText(player.x, player.y - 44, t('msg.need_gold', { cost }), '#f87171');
+      return;
+    }
+    if (!isCurrentPlayerAdmin()) state.gold -= cost;
+    state.hasWateringCan = 1;
+    state.wateringCanWater = 10;
+    SoundEngine.playCraft();
+    if (typeof showGameToast === 'function') showGameToast(t('toast.purchased', { item: getResName('tool_watering_can') }), 'success', '🚿');
+    updateHUD();
+    this.render();
+    saveGameProgress(false);
   },
 
   buyItem(itemId) {
@@ -444,14 +491,15 @@ const ValleyMarket = {
     const q = this.prices[itemId] || { buyPrice: spec.basePrice };
     const pack = spec.pack || 1;
     const totalCost = Math.max(1, q.buyPrice * pack);
-    if ((state.gold || 0) < totalCost) {
+    if ((state.gold || 0) < totalCost && !isCurrentPlayerAdmin()) {
       addFloatingText(player.x, player.y - 44, t('msg.need_gold', { cost: totalCost }), '#f87171');
       return;
     }
-    state.gold -= totalCost;
+    if (!isCurrentPlayerAdmin()) state.gold -= totalCost;
     state[itemId] = (state[itemId] || 0) + pack;
     SoundEngine.playCraft();
     addFloatingText(player.x, player.y - 46, `+${pack} ${getResName(itemId)}`, '#4ade80');
+    if (typeof showGameToast === 'function') showGameToast(t('toast.purchased', { item: `${getResName(itemId)} ×${pack}` }), 'success', '🛒');
     updateHUD();
     this.render();
     saveGameProgress(false);
@@ -478,35 +526,163 @@ const ValleyMarket = {
     saveGameProgress(false);
   },
 
-  async buyCaravanLot(lotId) {
-    const lot = this.lots.find(l => String(l.id) === String(lotId));
-    if (!lot || lot.sold) return;
+  // --- HAY DAY P2P ACTIONS ---
+  async buyBoardLot(lotId) {
+    const lot = this.boardListings.find(l => String(l.id) === String(lotId));
+    if (!lot) return;
     const fLv = getFurnaceLevel();
-    if (fLv < (lot.minFurnaceLv || 1) && !isCurrentPlayerAdmin()) {
-      addFloatingText(player.x, player.y - 44, t('msg.need_furnace_lv', { lv: lot.minFurnaceLv }), '#f87171');
+    const reqLv = Math.max(1, Number(lot.required_furnace_level || 1) - 1);
+    if (!isCurrentPlayerAdmin() && fLv < reqLv) {
+      addFloatingText(player.x, player.y - 44, t('msg.need_furnace_lv', { lv: reqLv }), '#f87171');
       return;
     }
-    if ((state.gold || 0) < lot.priceGold) {
-      addFloatingText(player.x, player.y - 44, t('msg.need_gold', { cost: lot.priceGold }), '#f87171');
+    if ((state.gold || 0) < lot.total_price && !isCurrentPlayerAdmin()) {
+      addFloatingText(player.x, player.y - 44, t('msg.need_gold', { cost: lot.total_price }), '#f87171');
       return;
     }
-    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected && !String(lot.id).startsWith('local_')) {
-      const res = await OnlineClient.api('/api/market/buy-lot', 'POST', { lotId: lot.id, furnaceLv: fLv });
-      if (!res || !res.ok) {
-        addFloatingText(player.x, player.y - 44, res?.error || t('market.lot_sold'), '#f87171');
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected && !String(lot.id).startsWith('off_')) {
+      const r = await OnlineClient.api('/api/market/buy', 'POST', { lotId: lot.id, furnaceLv: fLv });
+      if (!r || !r.ok) {
+        if (typeof showGameToast === 'function') showGameToast(r?.data?.error || t('market.lot_sold'), 'warn');
         this.fetchState();
         return;
       }
-      lot.sold = true;
     } else {
-      lot.sold = true;
       if (!state._boughtLocalLots) state._boughtLocalLots = {};
       state._boughtLocalLots[lot.id] = 1;
     }
-    state.gold -= lot.priceGold;
-    state[lot.itemId] = (state[lot.itemId] || 0) + lot.qty;
+    if (!isCurrentPlayerAdmin()) state.gold -= lot.total_price;
+    state[lot.item_id] = (state[lot.item_id] || 0) + Number(lot.quantity || 1);
+    this.boardListings = this.boardListings.filter(l => String(l.id) !== String(lotId));
     SoundEngine.playCraft();
-    addFloatingText(player.x, player.y - 46, `+${lot.qty} ${getResName(lot.itemId)}`, '#4ade80');
+    if (typeof showGameToast === 'function') showGameToast(t('toast.purchased', { item: `${getResName(lot.item_id)} ×${lot.quantity}` }), 'success', '🛒');
+    updateHUD();
+    this.render();
+    saveGameProgress(false);
+  },
+
+  async createStallListing() {
+    const itemId = this.draftItemId;
+    const spec = VALLEY_MARKET_CATALOG.find(x => x.id === itemId);
+    if (!spec) return;
+    const have = Math.floor(getAvailableResourceCount(itemId));
+    const qty = Math.max(1, Math.min(have, Math.floor(Number(this.draftQty || 1))));
+    if (qty <= 0 || have < qty) {
+      addFloatingText(player.x, player.y - 44, t('msg.missing_res', { name: getResName(itemId) }), '#f87171');
+      return;
+    }
+    const minP = Math.max(1, Math.floor(spec.basePrice * 0.5));
+    const maxP = Math.max(minP + 1, Math.ceil(spec.basePrice * 2.0));
+    const ppu = Math.max(minP, Math.min(maxP, Math.round(spec.basePrice * (this.draftPricePct / 100))));
+
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) {
+      const r = await OnlineClient.api('/api/market/list', 'POST', { itemId, quantity: qty, pricePerUnit: ppu });
+      if (!r || !r.ok) {
+        if (typeof showGameToast === 'function') showGameToast(r?.data?.error || 'Error', 'warn');
+        return;
+      }
+      consumeResourcesSmart({ [itemId]: qty });
+      SoundEngine.playCraft();
+      if (typeof showGameToast === 'function') showGameToast(t('market.listed_ok', { item: getResName(itemId), qty }), 'success', '🏪');
+      updateHUD();
+      saveGameProgress(false);
+      this.fetchState();
+    } else {
+      if (this.myStall.length >= this.marketSlots) {
+        if (typeof showGameToast === 'function') showGameToast(t('market.stall_full'), 'warn');
+        return;
+      }
+      consumeResourcesSmart({ [itemId]: qty });
+      this.myStall.unshift({
+        id: `loc_st_${Date.now()}`,
+        item_id: itemId,
+        quantity: qty,
+        price_per_unit: ppu,
+        total_price: ppu * qty,
+        is_promoted: 0,
+        status: 'active',
+        proceeds_claimed: 0
+      });
+      SoundEngine.playCraft();
+      updateHUD();
+      this.render();
+      saveGameProgress(false);
+    }
+  },
+
+  async cancelStallListing(lotId) {
+    const lot = this.myStall.find(l => String(l.id) === String(lotId));
+    if (!lot) return;
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected && !String(lotId).startsWith('loc_st_')) {
+      const r = await OnlineClient.api('/api/market/cancel', 'POST', { lotId });
+      if (!r || !r.ok) { this.fetchState(); return; }
+    }
+    state[lot.item_id] = (state[lot.item_id] || 0) + Number(lot.quantity || 1);
+    this.myStall = this.myStall.filter(l => String(l.id) !== String(lotId));
+    SoundEngine.playClick();
+    updateHUD();
+    this.render();
+    saveGameProgress(false);
+  },
+
+  async claimStallProceeds(lotId) {
+    const lot = this.myStall.find(l => String(l.id) === String(lotId));
+    if (!lot) return;
+    let netGold = Math.max(1, Math.floor(Number(lot.total_price || 0) * 0.92));
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected && !String(lotId).startsWith('loc_st_')) {
+      const r = await OnlineClient.api('/api/market/claim', 'POST', { lotId });
+      if (!r || !r.ok) { this.fetchState(); return; }
+      netGold = Number(r.data.netGold || netGold);
+    }
+    state.gold = (state.gold || 0) + netGold;
+    this.myStall = this.myStall.filter(l => String(l.id) !== String(lotId));
+    SoundEngine.playCraft();
+    if (typeof showGameToast === 'function') showGameToast(t('market.claimed_gold', { gold: netGold }), 'gold', '🪙');
+    updateHUD();
+    this.render();
+    saveGameProgress(false);
+  },
+
+  async promoteStallListing(lotId, payGold = false) {
+    if (payGold && (state.gold || 0) < 35 && !isCurrentPlayerAdmin()) {
+      addFloatingText(player.x, player.y - 44, t('msg.need_gold', { cost: 35 }), '#f87171');
+      return;
+    }
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected && !String(lotId).startsWith('loc_st_')) {
+      const r = await OnlineClient.api('/api/market/promote', 'POST', { lotId, payGold });
+      if (!r || !r.ok) {
+        if (typeof showGameToast === 'function') showGameToast(r?.data?.error || 'Error', 'warn');
+        return;
+      }
+      if (r.data.goldCost > 0 && !isCurrentPlayerAdmin()) state.gold = Math.max(0, (state.gold || 0) - r.data.goldCost);
+      this.fetchState();
+    } else {
+      const lot = this.myStall.find(l => String(l.id) === String(lotId));
+      if (lot) lot.is_promoted = 1;
+      this.render();
+    }
+    SoundEngine.playCraft();
+    if (typeof showGameToast === 'function') showGameToast(t('market.promoted_ok'), 'event', '📣');
+    updateHUD();
+  },
+
+  async unlockStallSlot() {
+    if (this.marketSlots >= 8) return;
+    const goldCost = 120 * (this.marketSlots - 2);
+    if ((state.gold || 0) < goldCost && !isCurrentPlayerAdmin()) {
+      addFloatingText(player.x, player.y - 44, t('msg.need_gold', { cost: goldCost }), '#f87171');
+      return;
+    }
+    if (typeof OnlineClient !== 'undefined' && OnlineClient.connected) {
+      const r = await OnlineClient.api('/api/market/unlock-slot', 'POST', {});
+      if (!r || !r.ok) return;
+      this.marketSlots = Number(r.data.marketSlots || (this.marketSlots + 1));
+    } else {
+      this.marketSlots = Math.min(8, this.marketSlots + 1);
+    }
+    if (!isCurrentPlayerAdmin()) state.gold = Math.max(0, (state.gold || 0) - goldCost);
+    SoundEngine.playBuild();
+    if (typeof showGameToast === 'function') showGameToast(t('market.slot_unlocked', { n: this.marketSlots }), 'success', '🔓');
     updateHUD();
     this.render();
     saveGameProgress(false);
@@ -515,55 +691,153 @@ const ValleyMarket = {
   render() {
     const body = document.getElementById('marketPanelBody');
     if (!body) return;
-    ['market', 'board'].forEach(tb => {
-      const el = document.getElementById(`marketTab-${tb}`);
-      if (el) el.classList.toggle('active', this.activeTab === tb);
-    });
+    const tMerch = document.getElementById('marketTab-market');
+    const tP2p = document.getElementById('marketTab-board');
+    if (tMerch) tMerch.classList.toggle('active', this.activeTab === 'merchant');
+    if (tP2p) tP2p.classList.toggle('active', this.activeTab === 'p2p');
+
     if (!Object.keys(this.prices).length) this.prices = this.computeLocalPrices();
-    if (!this.lots.length) this.lots = this.generateLocalCaravanLots();
-
     const fLv = getFurnaceLevel();
-    const remSec = Math.max(0, Math.ceil(((this.nextRefreshAt || (Date.now() + 600000)) - Date.now()) / 1000));
 
-    if (this.activeTab === 'board') {
-      const lotsHtml = this.lots.map(lot => {
-        const locked = fLv < (lot.minFurnaceLv || 1) && !isCurrentPlayerAdmin();
-        const sellerLbl = t(`market.caravan.${lot.caravanKey || 'valley'}`);
-        const srcHint = getResourceSourceHint(lot.itemId);
-        return `
-          <div class="item-card ${locked || lot.sold ? 'locked-card' : ''}" style="align-items:flex-start;">
-            <div class="craft-big-icon">${texIcon(lot.itemId, 44)}</div>
-            <div style="flex:1; min-width:0;">
-              <div class="ic-title">${getResName(lot.itemId)} <span style="color:#fde047;">×${lot.qty}</span></div>
-              <div class="ic-meta">🐫 ${sellerLbl}${srcHint ? ` · ${srcHint}` : ''}</div>
-              <div class="ic-costs" style="margin:5px 0;">
-                <span class="cost-chip">🪙 <b>${lot.priceGold}</b></span>
-                ${locked ? `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: lot.minFurnaceLv })}</span>` : ''}
-              </div>
-              <div style="margin-top:5px;">
-                ${lot.sold
-                  ? `<span class="cost-chip" style="color:#94a3b8;">✅ ${t('market.lot_sold')}</span>`
-                  : `<button class="dlg-btn ${!locked && (state.gold || 0) >= lot.priceGold ? 'green' : ''}" onclick="ValleyMarket.buyCaravanLot('${lot.id}')">🛒 ${t('market.buy_lot_btn')}</button>`}
-              </div>
+    // ==================== ВКЛАДКА 2: «РЫНОК ДОЛИНЫ» (HAY DAY P2P) ====================
+    if (this.activeTab === 'p2p') {
+      const unclaimedCnt = this.myStall.filter(l => l.status === 'sold' && !l.proceeds_claimed).length;
+      const subBar = `
+        <div class="sub-tabs" style="margin-bottom:8px; justify-content:space-between; align-items:center;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="sub-tab ${this.activeSubTab === 'board' ? 'active' : ''}" onclick="ValleyMarket.switchSubTab('board')">📋 ${t('market.tab_board')} (${this.boardListings.length})</button>
+            <button class="sub-tab ${this.activeSubTab === 'stall' ? 'active' : ''}" onclick="ValleyMarket.switchSubTab('stall')">🏪 ${t('market.tab_stall')} (${this.myStall.length}/${this.marketSlots})${unclaimedCnt > 0 ? ' 🪙!' : ''}</button>
+          </div>
+          <button class="tribe-btn blue" onclick="ValleyMarket.fetchState()">🔄 ${t('market.refresh_btn')}</button>
+        </div>
+      `;
+
+      if (this.activeSubTab === 'stall') {
+        const freePromoReady = (Date.now() - (this.lastPromoteAt || 0)) >= 3 * 3600 * 1000;
+        const ownedItems = VALLEY_MARKET_CATALOG.filter(it => Math.floor(getAvailableResourceCount(it.id)) > 0);
+        if (ownedItems.length > 0 && !ownedItems.some(it => it.id === this.draftItemId)) {
+          this.draftItemId = ownedItems[0].id;
+        }
+        const curSpec = VALLEY_MARKET_CATALOG.find(x => x.id === this.draftItemId) || VALLEY_MARKET_CATALOG[0];
+        const curHave = Math.floor(getAvailableResourceCount(curSpec.id));
+        const curQty = Math.max(1, Math.min(Math.max(1, curHave), this.draftQty));
+        this.draftQty = curQty;
+        const minP = Math.max(1, Math.floor(curSpec.basePrice * 0.5));
+        const maxP = Math.max(minP + 1, Math.ceil(curSpec.basePrice * 2.0));
+        const ppu = Math.max(minP, Math.min(maxP, Math.round(curSpec.basePrice * (this.draftPricePct / 100))));
+        const totalP = ppu * curQty;
+        const nextSlotCost = 120 * (this.marketSlots - 2);
+
+        const sellFormHtml = `
+          <div class="lang-settings-box" style="border-color:rgba(250,204,21,0.45); margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <div class="storage-col-head" style="color:#fde047;">➕ ${t('market.sell_new_lot')}</div>
+              ${this.marketSlots < 8
+                ? `<button class="tribe-btn" onclick="ValleyMarket.unlockStallSlot()">🔓 +1 ${t('market.slot_lbl')} (${nextSlotCost} 🪙)</button>`
+                : `<span class="cost-chip">✅ 8/8</span>`}
             </div>
+            ${ownedItems.length === 0
+              ? `<div style="font-size:11px; color:#94a3b8;">${t('market.no_items_to_sell')}</div>`
+              : `
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+                  <select class="clan-input" style="flex:1; min-width:140px;" onchange="ValleyMarket.draftItemId=this.value; ValleyMarket.draftQty=1; ValleyMarket.render();">
+                    ${ownedItems.map(it => `<option value="${it.id}" ${it.id === curSpec.id ? 'selected' : ''}>${getResName(it.id)} (${Math.floor(getAvailableResourceCount(it.id))})</option>`).join('')}
+                  </select>
+                  <label style="font-size:11px; display:flex; align-items:center; gap:4px;">
+                    ×<input type="number" class="clan-input" min="1" max="${curHave}" value="${curQty}" style="width:66px;"
+                      onchange="ValleyMarket.draftQty=Math.max(1,Math.min(${curHave},Number(this.value)||1)); ValleyMarket.render();">
+                  </label>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <span style="font-size:11px; color:#cbd5e1;">${t('market.price_corridor')}: <b class="ltr-num" style="color:#fde047;">${this.draftPricePct}%</b> (${ppu} 🪙/шт)</span>
+                  <input type="range" min="50" max="200" step="5" value="${this.draftPricePct}" style="flex:1; min-width:120px;"
+                    oninput="ValleyMarket.draftPricePct=Number(this.value); ValleyMarket.render();">
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span style="font-size:11px; color:#a7f3d0;">${t('market.total_after_tax', { total: totalP, net: Math.max(1, Math.floor(totalP * 0.92)) })}</span>
+                  <button class="dlg-btn green" ${this.myStall.length >= this.marketSlots ? 'disabled' : ''} onclick="ValleyMarket.createStallListing()">🏪 ${t('market.list_btn')}</button>
+                </div>
+              `}
           </div>
         `;
-      }).join('');
-      body.innerHTML = `
-        <div class="tribes-hint" style="margin-bottom:8px;">
-          🐫 ${t('market.board_hint', { time: formatDuration(remSec), gold: Math.floor(state.gold || 0) })}
-        </div>
-        <div class="catalog-grid">${lotsHtml}</div>
-      `;
+
+        const stallCards = this.myStall.length === 0
+          ? `<div class="tribes-hint" style="text-align:center;">${t('market.stall_empty')}</div>`
+          : `<div class="catalog-grid">${this.myStall.map(l => {
+              const isSold = l.status === 'sold';
+              return `
+                <div class="item-card" style="align-items:flex-start; ${isSold ? 'border-color:#fde047; background:rgba(161,98,7,0.2);' : ''}">
+                  <div class="craft-big-icon">${texIcon(l.item_id, 42)}</div>
+                  <div style="flex:1; min-width:0;">
+                    <div class="ic-title">${getResName(l.item_id)} <span style="color:#fde047;">×${l.quantity}</span> ${l.is_promoted ? '📣' : ''}</div>
+                    <div class="ic-meta">${isSold ? `✅ ${t('market.bought_by', { name: escapeHtml(l.buyer_name || 'Караван') })}` : `🪙 ${l.total_price} (${l.price_per_unit}/шт)`}</div>
+                    <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">
+                      ${isSold
+                        ? `<button class="dlg-btn gold" onclick="ValleyMarket.claimStallProceeds('${l.id}')">🪙 ${t('market.claim_gold_btn')} (+${Math.max(1, Math.floor(l.total_price * 0.92))})</button>`
+                        : `
+                          ${!l.is_promoted ? `<button class="tribe-btn blue" onclick="ValleyMarket.promoteStallListing('${l.id}', ${freePromoReady ? 'false' : 'true'})">📣 ${freePromoReady ? t('market.promo_free') : '35 🪙'}</button>` : ''}
+                          <button class="tribe-btn red" onclick="ValleyMarket.cancelStallListing('${l.id}')">✕ ${t('common.cancel')}</button>
+                        `}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}</div>`;
+
+        body.innerHTML = `${subBar}<div class="tribes-hint" style="margin-bottom:8px;">🏪 ${t('market.stall_hint')}</div>${sellFormHtml}${stallCards}`;
+        return;
+      }
+
+      // Доска объявлений (лоты игроков + NPC-жителей)
+      const boardHtml = this.boardListings.length === 0
+        ? `<div class="tribes-hint" style="text-align:center;">📋 ${t('market.board_empty')}</div>`
+        : `<div class="catalog-grid">${this.boardListings.map(lot => {
+            const reqLv = Math.max(1, Number(lot.required_furnace_level || 1) - 1);
+            const locked = !isCurrentPlayerAdmin() && fLv < reqLv;
+            return `
+              <div class="item-card ${locked ? 'locked-card' : ''}" style="align-items:flex-start; ${lot.is_promoted ? 'border-color:#fde047;' : ''}">
+                <div class="craft-big-icon">${texIcon(lot.item_id, 44)}</div>
+                <div style="flex:1; min-width:0;">
+                  <div class="ic-title">${lot.is_promoted ? '⭐ ' : ''}${getResName(lot.item_id)} <span style="color:#fde047;">×${lot.quantity}</span></div>
+                  <div class="ic-meta">${lot.is_npc ? '🏡' : '👤'} ${escapeHtml(lot.seller_name || 'Торговец')} · <span class="ltr-num">${lot.price_per_unit} 🪙/шт</span></div>
+                  <div class="ic-costs" style="margin:5px 0;">
+                    <span class="cost-chip">🪙 <b>${lot.total_price}</b></span>
+                    ${locked ? `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: reqLv })}</span>` : ''}
+                  </div>
+                  <div style="margin-top:5px;">
+                    <button class="dlg-btn ${!locked && (state.gold || 0) >= lot.total_price ? 'green' : ''}" onclick="ValleyMarket.buyBoardLot('${lot.id}')">🛒 ${t('market.buy_lot_btn')}</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
+
+      body.innerHTML = `${subBar}<div class="tribes-hint" style="margin-bottom:8px;">⚖️ ${t('market.p2p_hint', { gold: Math.floor(state.gold || 0), lv: fLv })}</div>${boardHtml}`;
       return;
     }
 
+    // ==================== ВКЛАДКА 1: «ЛАВКА ТОРГОВЦА» ====================
     const cats = ['all', 'res', 'mat', 'food', 'consumable', 'potion'];
     const catBar = `
       <div class="sub-tabs" style="margin-bottom:8px;">
         ${cats.map(c => `<button class="sub-tab ${this.activeCat === c ? 'active' : ''}" onclick="ValleyMarket.filterCat('${c}')">${t(`market.cat.${c}`)}</button>`).join('')}
       </div>
     `;
+    const wateringCard = `
+      <div class="item-card" style="align-items:flex-start; border-color:#38bdf8; background:rgba(14,116,144,0.18);">
+        <div class="craft-big-icon">${texIcon('tool_watering_can', 42)}</div>
+        <div style="flex:1; min-width:0;">
+          <div class="ic-title">${getResName('tool_watering_can')}</div>
+          <div class="ic-meta">${t('watering.desc')}</div>
+          <div style="margin-top:6px;">
+            ${state.hasWateringCan
+              ? `<span class="cost-chip" style="color:#6ee7b7;">✅ ${t('watering.owned_badge')}</span>`
+              : `<button class="dlg-btn ${(state.gold || 0) >= 45 ? 'green' : ''}" onclick="ValleyMarket.buyWateringCan()">🛒 45 🪙</button>`}
+          </div>
+        </div>
+      </div>
+    `;
+
     const list = VALLEY_MARKET_CATALOG.filter(it => this.activeCat === 'all' || it.cat === this.activeCat);
     const rowsHtml = list.map(it => {
       const q = this.prices[it.id] || { mult: 1, buyPrice: it.basePrice, sellPrice: Math.round(it.basePrice * 0.7) };
@@ -599,10 +873,10 @@ const ValleyMarket = {
 
     body.innerHTML = `
       <div class="tribes-hint" style="margin-bottom:8px;">
-        ⚖️ ${t('market.summary', { gold: Math.floor(state.gold || 0), lv: fLv, time: formatDuration(remSec) })}
+        🛒 ${t('market.merchant_hint', { gold: Math.floor(state.gold || 0), lv: fLv })}
       </div>
       ${catBar}
-      <div class="catalog-grid">${rowsHtml}</div>
+      <div class="catalog-grid">${this.activeCat === 'all' ? wateringCard : ''}${rowsHtml}</div>
     `;
   }
 };

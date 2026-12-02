@@ -547,6 +547,74 @@ const BOT_TEXTS = {
   }
 };
 
+const BOT_PROFILE_9 = {
+  '': {
+    name: 'Chronicles of the Valley',
+    shortDesc: 'Online 2D Survival RPG: build your base, mine depths, brew potions, trade & fight bosses!',
+    desc: 'Build & upgrade your settlement around the Central Furnace, explore 4 biomes, descend 5 mine floors, brew potions in the Alchemy Lab, trade on the Valley Market, and battle World Bosses in co-op & clans!'
+  },
+  ru: {
+    name: 'Хроники Долины',
+    shortDesc: 'Онлайн 2D RPG-выживание: строй базу, спускайся в Шахту, вари зелья, торгуй и побеждай боссов!',
+    desc: 'Развивай поселение вокруг Центральной Печи, исследуй 4 биома, спускайся на 5 этажей Шахты, вари эликсиры в Алхимической лаборатории, торгуй на Рынке Долины и сражайся в кланах и кооперативе!'
+  },
+  uk: {
+    name: 'Хроніки Долини',
+    shortDesc: 'Онлайн 2D RPG-виживання: будуй базу, копай Шахту, вари зілля, торгуй та бий босів!',
+    desc: 'Розвивай поселення навколо Центральної Печі, досліджуй 4 біоми, спускайся в Шахту, вари еліксири, торгуй на Ринку Долини та перемагай у кланах і кооперативі!'
+  },
+  en: {
+    name: 'Chronicles of the Valley',
+    shortDesc: 'Online 2D Survival RPG: build your base, mine depths, brew potions, trade & fight bosses!',
+    desc: 'Build & upgrade your settlement around the Central Furnace, explore 4 biomes, descend 5 mine floors, brew potions in the Alchemy Lab, trade on the Valley Market, and battle World Bosses in co-op & clans!'
+  },
+  es: {
+    name: 'Crónicas del Valle',
+    shortDesc: 'RPG 2D de supervivencia online: construye tu base, explora la mina, haz pociones y comercia.',
+    desc: 'Construye tu asentamiento alrededor del Horno Central, explora 4 biomas, baja a la Mina, prepara pociones en el Laboratorio de Alquimia y comercia en el Mercado del Valle.'
+  },
+  pt: {
+    name: 'Crônicas do Vale',
+    shortDesc: 'RPG 2D de sobrevivência online: construa sua base, explore minas, faça poções e negocie!',
+    desc: 'Construa seu assentamento ao redor da Fornalha Central, explore 4 biomas, desça a Mina, prepare poções no Laboratório de Alquimia e negocie no Mercado do Vale.'
+  },
+  hi: {
+    name: 'घाटी के इतिहास',
+    shortDesc: 'ऑनलाइन 2D सर्वाइवल RPG: बेस बनाएं, खदान खोदें, औषधियां बनाएं और व्यापार करें!',
+    desc: 'केंद्रीय भट्ठी के चारों ओर अपना गाँव बसाएं, 4 बायोम खोजें, खदान में उतरें, रसायन प्रयोगशाला में अमृत बनाएं और घाटी बाज़ार में व्यापार करें।'
+  },
+  id: {
+    name: 'Kronik Lembah',
+    shortDesc: 'RPG 2D bertahan hidup online: bangun markas, gali tambang, racik ramuan & berdagang!',
+    desc: 'Bangun pemukiman di sekitar Tungku Pusat, jelajahi 4 bioma, turun ke Tambang, racik ramuan di Lab Alkimia, dan berdagang di Pasar Lembah.'
+  },
+  fa: {
+    name: 'وقایع‌نگاری دره',
+    shortDesc: 'بازی آنلاین بقا ۲بعدی: پایگاه بسازید، معدن بکاوید، معجون بسازید و تجارت کنید!',
+    desc: 'شهرک خود را پیرامون کوره مرکزی بسازید، ۴ زیست‌بوم را کشف کنید، در آزمایشگاه کیمیاگری معجون بسازید و در بازار دره تجارت کنید.'
+  },
+  ar: {
+    name: 'سجلات الوادي',
+    shortDesc: 'لعبة بقاء RPG ثنائية الأبعاد أونلاين: ابنِ قاعدتك، استكشف المنجم، حضّر الجرعات وتاجر!',
+    desc: 'طوّر مستوطنتك حول الفرن المركزي، استكشف 4 مناطق، انزل إلى المنجم، حضّر الإكسيرات في مختبر الخيمياء وتاجر في سوق الوادي.'
+  }
+};
+
+const EXTRA_PUSH_9 = {
+  ru: { push_mine_full: '⚡ Энергия Бура в Шахте восстановлена до 100/100! Пора за редкими рудами и кристаллами!', push_return_chest: '🎁 В Долине тебя ждёт Сундук Возвращения! Зайди в игру и забери бонусы!' },
+  uk: { push_mine_full: '⚡ Енергія Бура в Шахті відновлена до 100/100! Час за рідкісними рудами!', push_return_chest: '🎁 У Долині на тебе чекає Скриня Повернення! Заходь у гру за бонусами!' },
+  en: { push_mine_full: '⚡ Your Mine Drill Energy is back to 100/100! Time to mine rare ores & crystals!', push_return_chest: '🎁 A Return Chest awaits you in the Valley! Log in now to claim your comeback rewards!' },
+  es: { push_mine_full: '⚡ ¡Energía del taladro al 100/100! ¡Vuelve a la Mina por minerales raros!', push_return_chest: '🎁 ¡Un Cofre de Regreso te espera en el Valle! Entra para reclamar tus premios!' },
+  pt: { push_mine_full: '⚡ Energia da broca restaurada para 100/100! Hora de minerar cristais!', push_return_chest: '🎁 Um Baú de Retorno aguarda você no Vale! Entre agora para resgatar!' },
+  hi: { push_mine_full: '⚡ खदान ड्रिल ऊर्जा 100/100 हो गई है! दुर्लभ अयस्क और क्रिस्टल खोदें!', push_return_chest: '🎁 घाटी में आपका वापसी संदूक इंतज़ार कर रहा है! अभी लॉगिन करें!' },
+  id: { push_mine_full: '⚡ Energi Bor Tambang kembali 100/100! Saatnya menambang kristal langka!', push_return_chest: '🎁 Peti Kembalinya Pahlawan menantimu di Lembah! Masuk sekarang!' },
+  fa: { push_mine_full: '⚡ انرژی مته معدن به ۱۰۰/۱۰۰ رسید! وقت استخراج کریستال‌های کمیاب است!', push_return_chest: '🎁 صندوق بازگشت در دره منتظر توست! وارد بازی شو و جایزه‌ات را بگیر!' },
+  ar: { push_mine_full: '⚡ امتلأت طاقة الحفار في المنجم إلى 100/100! حان وقت استخراج البلورات!', push_return_chest: '🎁 صندوق العودة بانتظارك في الوادي! ادخل اللعبة واستلم مكافأتك!' }
+};
+SUPPORTED_LANGS.forEach(l => {
+  if (BOT_TEXTS[l] && EXTRA_PUSH_9[l]) Object.assign(BOT_TEXTS[l], EXTRA_PUSH_9[l]);
+});
+
 function bt(lang, key, vars = {}) {
   const code = normalizeLang(lang);
   const dict = BOT_TEXTS[code] || BOT_TEXTS.en;
@@ -561,6 +629,7 @@ module.exports = {
   SUPPORTED_LANGS,
   LANG_META,
   STARS_CATALOG,
+  BOT_PROFILE_9,
   getStarsItem,
   normalizeLang,
   bt

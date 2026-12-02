@@ -178,6 +178,23 @@ const OnlineClient = {
         if (state?.activePanel === 'pvp' && this.activePvpTab === 'targets') this.renderPvpWarsPanel();
       }, 2000);
     }
+
+    // Единый кроссплатформенный автосинк (ПК + Телефон): каждые 15с + при закрытии вкладки!
+    if (!this._crossDeviceSyncInterval) {
+      this._crossDeviceSyncInterval = setInterval(() => {
+        if (this.connected) this.syncNow();
+      }, 15000);
+      const flushSync = () => {
+        try {
+          if (!this.connected || typeof state === 'undefined') return;
+          this.syncNow();
+        } catch {}
+      };
+      window.addEventListener('pagehide', flushSync);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushSync();
+      });
+    }
   },
 
   async bindReferralFromUrl() {
@@ -194,15 +211,27 @@ const OnlineClient = {
   hydrateFromServerIfNeeded(srvPlayer) {
     if (!srvPlayer || !state) return;
     const localSaveKey = typeof getScopedSaveKey === 'function' ? getScopedSaveKey() : 'valley_chronicles_save_v10';
-    const hasLocal = Boolean(localStorage.getItem(localSaveKey));
-    if (!hasLocal && srvPlayer.buildings && srvPlayer.buildings.length > 0) {
+    let localRaw = null;
+    try { localRaw = localStorage.getItem(localSaveKey); } catch {}
+    let localSavedAt = 0;
+    if (localRaw) {
+      try {
+        const parsed = JSON.parse(localRaw);
+        localSavedAt = Number(parsed?.state?.savedAt || parsed?.savedAt || 0);
+      } catch {}
+    }
+    const srvUpdatedAt = Number(srvPlayer.updatedAt || srvPlayer.lastSeen || 0);
+    // Приоритет серверного сохранения SQLite, если локального нет ИЛИ серверное новее (ПК <-> Телефон)!
+    const shouldHydrate = (!localRaw || (srvUpdatedAt > localSavedAt + 1500)) && srvPlayer.buildings && srvPlayer.buildings.length > 0;
+    if (shouldHydrate) {
       const r = srvPlayer.resources || {};
       [
         'gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups', 'depth_relics',
         'res_quartz_sand', 'mat_glass', 'res_cactus_juice', 'res_frost_crystal', 'res_medicinal_herbs',
         'res_tree_resin', 'res_plant_fiber', 'res_hide', 'res_berries', 'mat_rope', 'mat_tanned_leather',
         'food_hearty_stew', 'food_berry_pie', 'item_repair_kit', 'ammo_fire_arrows',
-        'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin'
+        'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin',
+        'hasWateringCan', 'wateringCanWater'
       ].forEach(k => {
         if (typeof r[k] === 'number') state[k] = r[k];
       });
@@ -221,13 +250,14 @@ const OnlineClient = {
           if (typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
         }
       }
-      if (srvPlayer.xp) { state.xp = srvPlayer.xp; if (typeof syncPlayerLevel === 'function') syncPlayerLevel(); }
+      if (srvPlayer.xp) { state.xp = Math.max(state.xp || 0, srvPlayer.xp); if (typeof syncPlayerLevel === 'function') syncPlayerLevel(); }
       if (srvPlayer.unitLevels) state.unitLevels = { ...state.unitLevels, ...srvPlayer.unitLevels };
       if (Array.isArray(srvPlayer.slots) && srvPlayer.slots.length > 0) state.baseSlots = srvPlayer.slots;
       if (typeof scenes !== 'undefined' && scenes.world && srvPlayer.buildings.length > 0) {
         scenes.world.buildings = srvPlayer.buildings;
       }
       if (srvPlayer.name) state.playerName = srvPlayer.name;
+      state.savedAt = srvUpdatedAt || Date.now();
     }
   },
 
@@ -307,6 +337,25 @@ const OnlineClient = {
         addFloatingText(player.x, player.y - 58, t('online.clan_gift_from', { name: gift.sender_name, got: 0, max: gift.max_claims }), '#fde047');
       }
       if (state?.activePanel === 'clan' || (state?.activePanel === 'clanHub' && state?.clanHubTab === 'clan')) this.renderOnlineClanPanel();
+    });
+
+    // V17 Socket events: News, P2P Valley Market Sold, Live Server Ticker, Offline Base Visits
+    this.socket.on('news:published', item => {
+      if (typeof AdminNews !== 'undefined') AdminNews.onSocketNewsPublished(item);
+    });
+    this.socket.on('market:sold', ev => {
+      if (!ev) return;
+      if (typeof showGameToast === 'function') {
+        showGameToast(t('market.sold_toast', { item: getResName(ev.itemId), qty: ev.quantity, gold: ev.totalPrice }), 'gold', '🪙');
+      }
+      if (state?.activePanel === 'market' && typeof ValleyMarket !== 'undefined') ValleyMarket.fetchState();
+    });
+    this.socket.on('server:feed', entry => {
+      if (typeof LivingWorld !== 'undefined') LivingWorld.pushServerFeed(entry);
+    });
+    this.socket.on('visit:notified', ev => {
+      if (!ev || typeof showGameToast !== 'function') return;
+      showGameToast(t(`visit.notify_${ev.action || 'like'}`, { name: ev.visitorName || 'Герой' }), 'event', '🏡');
     });
 
     this.socket.on('clan:chat:message', msg => {
@@ -1377,7 +1426,10 @@ const OnlineClient = {
               : lb.players.map((p, i) => `
                 <div class="lb-row ${p.user_id === this.auth?.userId ? 'me' : ''}">
                   <span>#${i + 1} ${p.clan_tag ? `[${escapeHtml(p.clan_tag)}] ` : ''}<b>${escapeHtml(p.name)}</b>${p.is_guardian ? `<span class="guardian-crown-badge">${texIcon('guardian_crown_badge', 12)} 👑</span>` : ''}${p.is_vip ? `<span class="vip-badge">${t('online.vip_badge')}</span>` : ''} <span class="ltr-num">(🔥${p.furnace_star > 0 ? `10★${p.furnace_star}` : p.furnace_lv})</span></span>
-                  <span class="ltr-num" style="color:#fde047; font-weight:900;">⭐ ${p.war_stars}</span>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    ${p.user_id !== this.auth?.userId ? `<button class="tribe-btn" style="padding:2px 6px; font-size:10px;" onclick="LivingWorld.visitPlayerBase('${escapeHtml(p.user_id)}','${escapeHtml(p.name)}')">🏡</button>` : ''}
+                    <span class="ltr-num" style="color:#fde047; font-weight:900;">⭐ ${p.war_stars}</span>
+                  </div>
                 </div>
               `).join('')}
           </div>

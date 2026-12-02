@@ -244,7 +244,9 @@ const SocialCoop = {
   applyGuestMapSnapshot(snap, explicitSeed = null) {
     if (!snap || typeof scenes === 'undefined' || !scenes.world) return;
     const hostSeed = explicitSeed || snap.worldSeed;
+    let seedChanged = false;
     if (hostSeed && this.activeHostSeed !== hostSeed) {
+      seedChanged = true;
       this.activeHostSeed = hostSeed;
       if (typeof generateWorldScene === 'function') generateWorldScene(hostSeed);
       if (typeof generateMineFloor === 'function') {
@@ -255,16 +257,44 @@ const SocialCoop = {
         generateMineFloor('mine5', 5, hostSeed);
       }
     }
-    if (Array.isArray(snap.buildings)) scenes.world.buildings = snap.buildings.map(b => ({ ...b }));
-    if (Array.isArray(snap.crops)) state.crops = snap.crops.map(c => ({ ...c }));
+    // Diff-merge по стабильным uid без полной пересоздачи массивов и БЕЗ перерисовки terrain-чанков на каждом тике (0 мерцания!)
+    if (Array.isArray(snap.buildings)) {
+      const curMap = new Map((scenes.world.buildings || []).map(b => [b.uid, b]));
+      scenes.world.buildings = snap.buildings.map(b => {
+        const existing = curMap.get(b.uid);
+        return existing ? Object.assign(existing, b) : { ...b };
+      });
+    }
+    if (Array.isArray(snap.crops)) {
+      const cropMap = new Map((state.crops || []).map(c => [`${c.tx},${c.ty}`, c]));
+      state.crops = snap.crops.map(c => {
+        const existing = cropMap.get(`${c.tx},${c.ty}`);
+        return existing ? Object.assign(existing, c) : { ...c };
+      });
+    }
     if (Array.isArray(snap.resources)) {
       const outer = (scenes.world.resources || []).filter(r => !(r.tx >= 170 && r.tx <= 250 && r.ty >= 115 && r.ty <= 190));
-      scenes.world.resources = [...outer, ...snap.resources.map(r => ({ ...r }))];
+      const innerMap = new Map((scenes.world.resources || []).map(r => [r.uid || `${r.tx},${r.ty}`, r]));
+      const mergedInner = snap.resources.map(r => {
+        const existing = innerMap.get(r.uid || `${r.tx},${r.ty}`);
+        return existing ? Object.assign(existing, r) : { ...r };
+      });
+      scenes.world.resources = [...outer, ...mergedInner];
     }
     if (Array.isArray(snap.raidEnemies)) {
-      state.activeRaidEnemies = snap.raidEnemies.map(e => ({ ...e, isRaidEnemy: true, speed: 1.8, dmg: 0.6 }));
+      const eMap = new Map((state.activeRaidEnemies || []).map(e => [e.uid, e]));
+      state.activeRaidEnemies = snap.raidEnemies.map(e => {
+        const ex = eMap.get(e.uid);
+        if (ex) {
+          ex.hp = e.hp; ex.maxHp = e.maxHp;
+          ex.x += (e.x - ex.x) * 0.45;
+          ex.y += (e.y - ex.y) * 0.45;
+          return ex;
+        }
+        return { ...e, isRaidEnemy: true, speed: 1.8, dmg: 0.6 };
+      });
     }
-    if (typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
+    if (seedChanged && typeof invalidateTerrainChunks === 'function') invalidateTerrainChunks();
   },
 
   restoreOwnWorldAfterCoop() {
@@ -786,6 +816,7 @@ const SocialCoop = {
               <b>${escapeHtml(fr.name)}</b> <small class="ltr-num" style="color:#93c5fd;">${escapeHtml(fr.publicId)}</small>
             </div>
             <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+              <button class="tribe-btn" onclick="LivingWorld.visitPlayerBase('${escapeHtml(fr.userId)}','${escapeHtml(fr.name)}')">🏡 ${t('visit.btn_visit')}</button>
               <button class="tribe-btn blue" onclick="SocialCoop.openDm('${escapeHtml(fr.userId)}','${escapeHtml(fr.name)}')">💬 ${t('friends.dm_btn')}${fr.unreadCount > 0 ? ` (${fr.unreadCount})` : ''}</button>
               ${fr.giftedToday
                 ? `<span style="font-size:10px; color:#6ee7b7;">🎁 ✅</span>`

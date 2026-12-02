@@ -262,10 +262,11 @@ const EndgameSystem = {
     if (typeof state.drillEnergy !== 'number') state.drillEnergy = 100;
     if (!state.drillUpdatedAt) state.drillUpdatedAt = now;
     if (state.drillEnergy < 100) {
-      const gained = Math.floor(Math.max(0, now - state.drillUpdatedAt) / 600000);
-      if (gained > 0) {
-        state.drillEnergy = Math.min(100, state.drillEnergy + gained);
-        state.drillUpdatedAt = state.drillEnergy >= 100 ? now : (state.drillUpdatedAt + gained * 600000);
+      // Строго +10 энергии каждые 10 минут (600 000 мс) — синхронизировано с сервером!
+      const ticks = Math.floor(Math.max(0, now - state.drillUpdatedAt) / 600000);
+      if (ticks > 0) {
+        state.drillEnergy = Math.min(100, state.drillEnergy + ticks * 10);
+        state.drillUpdatedAt = state.drillEnergy >= 100 ? now : (state.drillUpdatedAt + ticks * 600000);
       }
     }
     this.updateMineDrillBarUI();
@@ -281,11 +282,23 @@ const EndgameSystem = {
     const flEl = document.getElementById('mineFloorBadge');
     const enEl = document.getElementById('mineDrillEnergyText');
     const fillEl = document.getElementById('mineDrillFill');
+    const regenEl = document.getElementById('mineDrillRegenInfo');
     const refBtn = document.getElementById('btnDrillRefill');
     if (flEl) flEl.textContent = t('mine.floor_badge', { n: floorNum });
     const en = Math.max(0, Math.min(100, Math.floor(state.drillEnergy ?? 100)));
-    if (enEl) enEl.textContent = `${en}/100`;
+    if (enEl) enEl.textContent = `${en}/100 ⚡`;
     if (fillEl) fillEl.style.width = `${en}%`;
+    if (regenEl) {
+      if (en >= 100) {
+        regenEl.textContent = t('mine.regen_rate_short');
+      } else {
+        const remMs = Math.max(0, 600000 - (Date.now() - (state.drillUpdatedAt || Date.now())));
+        const remSec = Math.ceil(remMs / 1000);
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        regenEl.textContent = `${t('mine.regen_rate_short')} (${mm}:${ss})`;
+      }
+    }
     const today = new Date().toISOString().slice(0, 10);
     const usedToday = state.drillRefillDate === today;
     if (refBtn) {

@@ -6,7 +6,7 @@
 
 'use strict';
 
-const { SUPPORTED_LANGS, LANG_META, getStarsItem, normalizeLang, bt } = require('./bot_i18n');
+const { SUPPORTED_LANGS, LANG_META, BOT_PROFILE_9, getStarsItem, normalizeLang, bt } = require('./bot_i18n');
 
 function createTelegramBot({
   db,
@@ -138,32 +138,87 @@ function createTelegramBot({
   // =========================================================================
   // КОМАНДЫ ПОЛЬЗОВАТЕЛЕЙ И АДМИНА (/stats)
   // =========================================================================
+  let pendingBroadcast = null;
+
+  async function tgApiRaw(method, payload = {}) {
+    if (!enabled) return null;
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      return await res.json().catch(() => null);
+    } catch {
+      return null;
+    }
+  }
+
+  async function runBroadcastQueue({ text, photoFileId = '', photoUrl = '' }) {
+    if (!enabled) return { delivered: 0, blocked: 0 };
+    const users = db.prepare("SELECT user_id, lang FROM players WHERE user_id LIKE 'tg_%' AND COALESCE(is_blocked, 0) = 0").all();
+    let delivered = 0, blocked = 0;
+    for (const u of users) {
+      const targetChat = String(u.user_id).slice(3);
+      const l = normalizeLang(u.lang);
+      const markup = { inline_keyboard: [[buildPlayButton(l, 'btn_play')]] };
+      let resp;
+      if (photoFileId || photoUrl) {
+        resp = await tgApiRaw('sendPhoto', { chat_id: targetChat, photo: photoFileId || photoUrl, caption: text.slice(0, 1020), reply_markup: markup });
+      } else {
+        resp = await tgApiRaw('sendMessage', { chat_id: targetChat, text: text.slice(0, 4000), reply_markup: markup });
+      }
+      if (resp && resp.ok) {
+        delivered++;
+      } else if (resp && resp.error_code === 429) {
+        const waitSec = Number(resp.parameters?.retry_after || 2);
+        await new Promise(r => setTimeout(r, (waitSec + 0.5) * 1000));
+        const retry = photoFileId || photoUrl
+          ? await tgApiRaw('sendPhoto', { chat_id: targetChat, photo: photoFileId || photoUrl, caption: text.slice(0, 1020), reply_markup: markup })
+          : await tgApiRaw('sendMessage', { chat_id: targetChat, text: text.slice(0, 4000), reply_markup: markup });
+        if (retry && retry.ok) delivered++;
+      } else if (resp && resp.error_code === 403) {
+        blocked++;
+        try { db.prepare('UPDATE players SET is_blocked = 1 WHERE user_id = ?').run(u.user_id); } catch {}
+      }
+      await new Promise(r => setTimeout(r, 42)); // ~24 msg/sec rate limit
+    }
+    await notifyAdmin(`📣 Рассылка завершена!\n• Доставлено: ${delivered}\n• Заблокировали бота: ${blocked}`);
+    return { delivered, blocked };
+  }
+
   async function handleAdminStats(chatId) {
     const now = Date.now();
     const dayAgo = now - 24 * 3600 * 1000;
+    const monthAgo = now - 30 * 24 * 3600 * 1000;
     const startOfToday = new Date();
     startOfToday.setUTCHours(0, 0, 0, 0);
     const todayMs = startOfToday.getTime();
 
     const ccu = typeof getOnlineCount === 'function' ? getOnlineCount() : 0;
     const dau = db.prepare("SELECT COUNT(*) AS c FROM players WHERE user_id NOT LIKE 'npc_%' AND last_seen >= ?").get(dayAgo).c;
+    const mau = db.prepare("SELECT COUNT(*) AS c FROM players WHERE user_id NOT LIKE 'npc_%' AND last_seen >= ?").get(monthAgo).c;
     const newToday = db.prepare("SELECT COUNT(*) AS c FROM players WHERE user_id NOT LIKE 'npc_%' AND created_at >= ?").get(todayMs).c;
     const totalPlayers = db.prepare("SELECT COUNT(*) AS c FROM players WHERE user_id NOT LIKE 'npc_%'").get().c;
     const starsToday = db.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_xtr), 0) AS total FROM stars_payments WHERE status = 'paid' AND created_at >= ?").get(todayMs);
     const starsAll = db.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_xtr), 0) AS total FROM stars_payments WHERE status = 'paid'").get();
     const openTickets = db.prepare("SELECT COUNT(*) AS c FROM support_tickets WHERE status = 'open'").get().c;
+    let utmLines = '';
+    try {
+      const utms = db.prepare("SELECT COALESCE(NULLIF(ref_source, ''), 'direct') AS src, COUNT(*) AS cnt FROM players WHERE user_id NOT LIKE 'npc_%' GROUP BY src ORDER BY cnt DESC LIMIT 6").all();
+      utmLines = '\n📈 Источники (UTM):\n' + utms.map(r => `  • ${r.src}: ${r.cnt}`).join('\n');
+    } catch {}
 
     const msg = [
       '📊 Статистика «Хроники Долины»',
       '',
       `🟢 Онлайн сейчас (CCU): ${ccu}`,
-      `👥 Уникальных за 24ч (DAU): ${dau}`,
-      `🆕 Новых игроков сегодня: ${newToday}`,
-      `🌍 Всего игроков: ${totalPlayers}`,
+      `👥 DAU (24ч): ${dau} · MAU (30д): ${mau}`,
+      `🆕 Новых сегодня: ${newToday} · Всего: ${totalPlayers}`,
       '',
-      `⭐ Покупки Stars сегодня: ${starsToday.cnt} шт. (${starsToday.total} ★)`,
-      `💎 Покупки Stars за всё время: ${starsAll.cnt} шт. (${starsAll.total} ★)`,
-      `🎫 Открытых тикетов поддержки: ${openTickets}`
+      `⭐ Stars сегодня: ${starsToday.cnt} шт. (${starsToday.total} ★)`,
+      `💎 Stars всего: ${starsAll.cnt} шт. (${starsAll.total} ★)`,
+      `🎫 Открытых тикетов: ${openTickets}${utmLines}`
     ].join('\n');
 
     await tgApi('sendMessage', { chat_id: chatId, text: msg });
@@ -173,7 +228,7 @@ function createTelegramBot({
     const topPlayers = db.prepare(`
       SELECT name, furnace_lv, war_stars, xp
       FROM players
-      WHERE user_id NOT LIKE 'npc_%'
+      WHERE user_id NOT LIKE 'npc_%' AND COALESCE(is_admin, 0) = 0
       ORDER BY furnace_lv DESC, war_stars DESC, xp DESC
       LIMIT 10
     `).all();
@@ -300,6 +355,44 @@ function createTelegramBot({
       const row = ensureTelegramPlayer(from);
       const data = String(cq.data || '');
 
+      if (data === 'broadcast:confirm' && adminChatId && String(from.id) === adminChatId && pendingBroadcast) {
+        const job = pendingBroadcast;
+        pendingBroadcast = null;
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Рассылка запущена!' });
+        await tgApi('sendMessage', { chat_id: chatId, text: '🚀 Фоновая рассылка запущена (~25 сообщ./сек)...' });
+        runBroadcastQueue(job).catch(() => {});
+        return;
+      }
+      if (data === 'broadcast:cancel' && adminChatId && String(from.id) === adminChatId) {
+        pendingBroadcast = null;
+        await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Отменено' });
+        return;
+      }
+      if (data.startsWith('adm_user:') && adminChatId && String(from.id) === adminChatId) {
+        const [, act, targetUid] = data.split(':');
+        if (act === 'comp') {
+          const pRow = db.prepare('SELECT pending_rewards_json FROM players WHERE user_id = ?').get(targetUid);
+          if (pRow) {
+            const arr = JSON.parse(pRow.pending_rewards_json || '[]');
+            arr.push({ reason: '🛡️ Компенсация от Администрации', gold: 250, coal: 100, speedups: 3 });
+            db.prepare('UPDATE players SET pending_rewards_json = ? WHERE user_id = ?').run(JSON.stringify(arr), targetUid);
+          }
+          await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Компенсация выдана!' });
+          await tgApi('sendMessage', { chat_id: chatId, text: `✅ Компенсация (+250 золота, +100 угля, +3 ускор.) выдана ${targetUid}` });
+        } else if (act === 'ban') {
+          const pRow = db.prepare('SELECT is_banned FROM players WHERE user_id = ?').get(targetUid);
+          const nextBan = Number(pRow?.is_banned || 0) === 1 ? 0 : 1;
+          db.prepare('UPDATE players SET is_banned = ? WHERE user_id = ?').run(nextBan, targetUid);
+          await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: nextBan ? 'Заблокирован' : 'Разблокирован' });
+          await tgApi('sendMessage', { chat_id: chatId, text: `${nextBan ? '🚫 Заблокирован' : '✅ Разблокирован'}: ${targetUid}` });
+        } else if (act === 'reset') {
+          db.prepare("UPDATE players SET furnace_lv=1, xp=0, level=1, resources_json='{}', buildings_json='[]', slots_json='[]', full_state_json='{}' WHERE user_id = ?").run(targetUid);
+          await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Прогресс сброшен' });
+          await tgApi('sendMessage', { chat_id: chatId, text: `🗑️ Прогресс игрока ${targetUid} сброшен.` });
+        }
+        return;
+      }
+
       if (data.startsWith('lang:')) {
         const code = normalizeLang(data.slice(5));
         db.prepare('UPDATE players SET lang = ? WHERE user_id = ?').run(code, row.user_id);
@@ -387,6 +480,28 @@ function createTelegramBot({
           const normRef = refId.startsWith('tg_') || refId.startsWith('dev_') ? refId : `tg_${refId}`;
           db.prepare('UPDATE players SET referred_by = ? WHERE user_id = ? AND referred_by IS NULL').run(normRef, row.user_id);
         }
+      } else if (refArg.startsWith('src_')) {
+        const srcTag = refArg.slice(4).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+        if (srcTag) {
+          try { db.prepare("UPDATE players SET ref_source = ? WHERE user_id = ? AND COALESCE(ref_source, '') = ''").run(srcTag, row.user_id); } catch {}
+        }
+      } else if (refArg.startsWith('gift_')) {
+        const code = refArg.slice(5).trim().toUpperCase();
+        try {
+          const p = db.prepare('SELECT * FROM promo_codes WHERE code = ?').get(code);
+          if (p) {
+            const claimed = JSON.parse(p.claimed_by_json || '[]');
+            if (!claimed.includes(row.user_id) && p.used_count < p.max_uses) {
+              claimed.push(row.user_id);
+              db.prepare('UPDATE promo_codes SET used_count = used_count + 1, claimed_by_json = ? WHERE code = ?').run(JSON.stringify(claimed), code);
+              const rw = JSON.parse(p.reward_json || '{}');
+              const pend = JSON.parse(row.pending_rewards_json || '[]');
+              pend.push({ reason: `🎁 Промокод ${code}`, ...rw });
+              db.prepare('UPDATE players SET pending_rewards_json = ? WHERE user_id = ?').run(JSON.stringify(pend), row.user_id);
+              await tgApi('sendMessage', { chat_id: chatId, text: `🎁 Подарочный код ${code} активирован! Награды ждут в игре.` });
+            }
+          }
+        } catch {}
       }
       await tgApi('sendMessage', {
         chat_id: chatId,
@@ -457,9 +572,114 @@ function createTelegramBot({
       return;
     }
 
-    if (cmd === '/stats') {
-      if (adminChatId && String(from.id) === adminChatId) {
-        await handleAdminStats(chatId);
+    if (cmd === '/promo') {
+      const code = (text.split(/\s+/)[1] || '').trim().toUpperCase();
+      if (!code) { await tgApi('sendMessage', { chat_id: chatId, text: 'Использование: /promo <КОД>' }); return; }
+      try {
+        const p = db.prepare('SELECT * FROM promo_codes WHERE code = ?').get(code);
+        if (!p) { await tgApi('sendMessage', { chat_id: chatId, text: '❌ Промокод не найден.' }); return; }
+        const claimed = JSON.parse(p.claimed_by_json || '[]');
+        if (claimed.includes(row.user_id) || p.used_count >= p.max_uses) {
+          await tgApi('sendMessage', { chat_id: chatId, text: '⚠️ Промокод уже использован или исчерпан.' }); return;
+        }
+        claimed.push(row.user_id);
+        db.prepare('UPDATE promo_codes SET used_count = used_count + 1, claimed_by_json = ? WHERE code = ?').run(JSON.stringify(claimed), code);
+        const rw = JSON.parse(p.reward_json || '{}');
+        const pend = JSON.parse(row.pending_rewards_json || '[]');
+        pend.push({ reason: `🎁 Промокод ${code}`, ...rw });
+        db.prepare('UPDATE players SET pending_rewards_json = ? WHERE user_id = ?').run(JSON.stringify(pend), row.user_id);
+        await tgApi('sendMessage', { chat_id: chatId, text: `✅ Промокод ${code} активирован! Зайдите в игру, чтобы забрать награду.` });
+      } catch {}
+      return;
+    }
+
+    const isAdminSender = Boolean(adminChatId && String(from.id) === adminChatId);
+
+    if (cmd === '/stats' && isAdminSender) {
+      await handleAdminStats(chatId);
+      return;
+    }
+
+    if (cmd === '/broadcast' && isAdminSender) {
+      const bodyText = (msg.caption || msg.text || '').replace(/^\/broadcast(@\S+)?\s*/i, '').trim();
+      const photoFileId = Array.isArray(msg.photo) && msg.photo.length > 0 ? msg.photo[msg.photo.length - 1].file_id : '';
+      if (!bodyText && !photoFileId) {
+        await tgApi('sendMessage', { chat_id: chatId, text: 'Отправьте /broadcast <текст> (можно прикрепить фото с подписью /broadcast ...).' });
+        return;
+      }
+      pendingBroadcast = { text: bodyText, photoFileId };
+      const previewKb = {
+        inline_keyboard: [[
+          { text: '✅ Отправить всем', callback_data: 'broadcast:confirm' },
+          { text: '❌ Отмена', callback_data: 'broadcast:cancel' }
+        ]]
+      };
+      if (photoFileId) {
+        await tgApi('sendPhoto', { chat_id: chatId, photo: photoFileId, caption: `📣 Предпросмотр рассылки:\n\n${bodyText.slice(0, 950)}`, reply_markup: previewKb });
+      } else {
+        await tgApi('sendMessage', { chat_id: chatId, text: `📣 Предпросмотр рассылки:\n\n${bodyText}`, reply_markup: previewKb });
+      }
+      return;
+    }
+
+    if (cmd === '/promo_create' && isAdminSender) {
+      const parts = text.split(/\s+/);
+      const code = (parts[1] || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      const limit = Math.max(1, Number(parts[2] || 100));
+      const rawJson = parts.slice(3).join(' ') || '{"gold":150,"coal":60}';
+      try {
+        const parsed = JSON.parse(rawJson);
+        db.prepare("INSERT OR REPLACE INTO promo_codes (code, max_uses, used_count, reward_json, claimed_by_json, created_at) VALUES (?, ?, 0, ?, '[]', ?)")
+          .run(code, limit, JSON.stringify(parsed), Date.now());
+        await tgApi('sendMessage', { chat_id: chatId, text: `✅ Промокод ${code} создан (лимит: ${limit})\nСсылка: https://t.me/${cleanBotUser}?start=gift_${code}` });
+      } catch {
+        await tgApi('sendMessage', { chat_id: chatId, text: 'Формат: /promo_create CODE 100 {"gold":200,"coal":80}' });
+      }
+      return;
+    }
+
+    if (cmd === '/user' && isAdminSender) {
+      const targetRaw = (text.split(/\s+/)[1] || '').trim();
+      const targetUid = targetRaw.startsWith('tg_') ? targetRaw : `tg_${targetRaw}`;
+      const pRow = db.prepare('SELECT * FROM players WHERE user_id = ? OR telegram_id = ?').get(targetUid, targetRaw);
+      if (!pRow) { await tgApi('sendMessage', { chat_id: chatId, text: `❌ Игрок ${targetRaw} не найден.` }); return; }
+      const st = db.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(amount_xtr), 0) AS s FROM stars_payments WHERE user_id = ? AND status = 'paid'").get(pRow.user_id);
+      const card = [
+        `👤 Карточка игрока: ${pRow.name} (${pRow.public_id || '#10000'})`,
+        `• ID: ${pRow.user_id}`,
+        `• Уровень: ${pRow.level} · Печь: Lv.${pRow.furnace_lv}`,
+        `• Донаты: ${st.c} шт. (${st.s} ★)`,
+        `• Бан: ${Number(pRow.is_banned || 0) === 1 ? '🚫 ДА' : '✅ НЕТ'}`,
+        `• Последний вход: ${pRow.last_seen ? new Date(pRow.last_seen).toISOString().slice(0, 16) : '—'}`
+      ].join('\n');
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: card,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '🎁 Выдать компенсацию', callback_data: `adm_user:comp:${pRow.user_id}` }],
+            [
+              { text: Number(pRow.is_banned || 0) === 1 ? '✅ Разблокировать' : '🚫 Заблокировать', callback_data: `adm_user:ban:${pRow.user_id}` },
+              { text: '🗑️ Сбросить прогресс', callback_data: `adm_user:reset:${pRow.user_id}` }
+            ]
+          ]
+        }
+      });
+      return;
+    }
+
+    if (cmd === '/refund' && isAdminSender) {
+      const [, tgIdArg, chargeId] = text.split(/\s+/);
+      if (!tgIdArg || !chargeId) {
+        await tgApi('sendMessage', { chat_id: chatId, text: 'Формат: /refund <TG_ID> <TELEGRAM_PAYMENT_CHARGE_ID>' });
+        return;
+      }
+      const ok = await tgApi('refundStarPayment', { user_id: Number(tgIdArg), telegram_payment_charge_id: chargeId });
+      if (ok) {
+        revokeStarsPurchase(chargeId);
+        await tgApi('sendMessage', { chat_id: chatId, text: `✅ Возврат Stars выполнен для ${tgIdArg} (чек ${chargeId}).` });
+      } else {
+        await tgApi('sendMessage', { chat_id: chatId, text: `❌ Ошибка возврата Stars (проверьте TG_ID и charge_id).` });
       }
       return;
     }
@@ -467,17 +687,45 @@ function createTelegramBot({
 
   async function registerCommands() {
     if (!enabled) return;
-    await tgApi('setMyCommands', {
-      commands: [
-        { command: 'start', description: 'Start & Play Valley Chronicles' },
+    const localizedCmds = {
+      '': [
+        { command: 'start', description: 'Start & Play Chronicles of the Valley' },
         { command: 'rules', description: 'Game rules & survival guide' },
         { command: 'invite', description: 'Invite ally & get referral bonus' },
         { command: 'top', description: 'Top-10 Players & Top-5 Clans' },
         { command: 'language', description: 'Choose language (9 languages)' },
         { command: 'help', description: 'Help & Contact Administration' },
         { command: 'paysupport', description: 'Telegram Stars (XTR) payment support' }
+      ],
+      ru: [
+        { command: 'start', description: 'Запустить игру «Хроники Долины»' },
+        { command: 'rules', description: 'Правила игры и гайд по выживанию' },
+        { command: 'invite', description: 'Пригласить друга и получить бонус' },
+        { command: 'top', description: 'Топ-10 игроков и Топ-5 кланов' },
+        { command: 'language', description: 'Выбрать язык (9 языков)' },
+        { command: 'help', description: 'Помощь и связь с администрацией' },
+        { command: 'paysupport', description: 'Поддержка покупок Telegram Stars' }
+      ],
+      uk: [
+        { command: 'start', description: 'Запустити гру «Хроніки Долини»' },
+        { command: 'rules', description: 'Правила гри та гід виживання' },
+        { command: 'invite', description: 'Запросити друга й отримати бонус' },
+        { command: 'top', description: 'Топ-10 гравців та Топ-5 кланів' },
+        { command: 'language', description: 'Обрати мову (9 мов)' },
+        { command: 'help', description: 'Допомога та зв’язок з адміністрацією' },
+        { command: 'paysupport', description: 'Підтримка оплат Telegram Stars' }
       ]
-    });
+    };
+    const langsToRegister = ['', ...SUPPORTED_LANGS];
+    for (const lc of langsToRegister) {
+      const prof = BOT_PROFILE_9[lc] || BOT_PROFILE_9[''];
+      const cmds = localizedCmds[lc] || localizedCmds[''];
+      const langParam = lc ? { language_code: lc } : {};
+      await tgApi('setMyName', { name: prof.name.slice(0, 64), ...langParam });
+      await tgApi('setMyShortDescription', { short_description: prof.shortDesc.slice(0, 120), ...langParam });
+      await tgApi('setMyDescription', { description: prof.desc.slice(0, 512), ...langParam });
+      await tgApi('setMyCommands', { commands: cmds, ...langParam });
+    }
   }
 
   async function pollLoop() {
@@ -529,6 +777,7 @@ function createTelegramBot({
     handleUpdate,
     sendPushNotification,
     notifyAdmin,
+    runBroadcastQueue,
     createStarsInvoiceLink
   };
 }

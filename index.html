@@ -8,12 +8,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@500;700;900&family=Noto+Sans+Devanagari:wght@500;700;900&family=Vazirmatn:wght@500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 
   <canvas id="gameCanvas"></canvas>
   <div id="frostOverlay" class="frost-overlay" aria-hidden="true"></div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <div id="serverFeedTicker" class="server-feed-ticker" aria-live="polite"></div>
+  <div id="visitBanner" class="visit-banner" style="display:none;"></div>
   <div id="panelBackdrop" class="panel-backdrop" onclick="closeActiveOverlayOnBackdrop()"></div>
 
   <!-- ЕДИНЫЙ РЕЗИНОВЫЙ HUD-СЛОЙ С ГАРАНТИРОВАННЫМ ОТСТУПОМ ОТ DYNAMIC ISLAND И 2-КОЛОНОЧНЫМ ВЕРХОМ -->
@@ -115,9 +118,8 @@
         <div class="hud-act-anchor">
           <div class="action-cluster">
             <button class="act-btn jump" id="jumpBtn" data-i18n-title="hud.jump_title" title="Прыжок (Пробел)" aria-label="Jump"></button>
-            <button class="act-btn primary" id="mainActionBtn" data-i18n-title="hud.action_title" title="Действие (ЛКМ / Enter)">
+            <button class="act-btn primary icon-only" id="mainActionBtn" data-i18n-title="hud.action_title" title="Действие (ЛКМ / Enter)" aria-label="Action">
               <span id="actBtnIcon"></span>
-              <span class="act-lbl" id="actBtnText" data-i18n="tool.axe">Топор</span>
             </button>
           </div>
         </div>
@@ -157,16 +159,17 @@
     <button class="sap-btn danger" onclick="exitBuildMode()" data-i18n="buildbar.exit">✕ Выйти</button>
   </div>
 
-  <!-- ПАНЕЛЬ ЭНЕРГИИ БУРА И ЭТАЖА В ГЛУБОКОЙ ШАХТЕ -->
-  <div class="mine-drill-bar" id="mineDrillBar" style="display:none;">
+  <!-- КОМПАКТНАЯ ПАНЕЛЬ ЭНЕРГИИ БУРА И ЭТАЖА В ГЛУБОКОЙ ШАХТЕ -->
+  <div class="mine-drill-bar compact" id="mineDrillBar" style="display:none;">
     <span class="mine-floor-badge ltr-num" id="mineFloorBadge">⛏️ Этаж 1</span>
     <div class="mine-drill-meter">
-      <span class="res-icon-wrap"><img src="assets/drill_energy_icon.png?v=14" alt="" style="width:16px;height:16px;object-fit:contain;"></span>
+      <span class="res-icon-wrap"><img src="assets/drill_energy_icon.png?v=17" alt="" style="width:14px;height:14px;object-fit:contain;"></span>
       <div class="mine-drill-track"><div class="mine-drill-fill" id="mineDrillFill" style="width:100%;"></div></div>
-      <span class="ltr-num" id="mineDrillEnergyText" style="font-size:11px; font-weight:900; color:#fde047;">100/100</span>
+      <span class="ltr-num" id="mineDrillEnergyText" style="font-size:10.5px; font-weight:900; color:#fde047;">100/100 ⚡</span>
     </div>
-    <button class="sap-btn" id="btnDrillRefill" onclick="EndgameSystem.refillDrillEnergy()" data-i18n="mine.refill_btn">⚡ +50 (1/день)</button>
-    <button class="sap-btn" id="btnDrillCoolCrystal" onclick="coolDrillWithFrostCrystal()" data-i18n="mine.cool_crystal_btn">❄️ +25⚡ (Кристалл)</button>
+    <span class="mine-regen-tag ltr-num" id="mineDrillRegenInfo">+10⚡/10м</span>
+    <button class="sap-btn" id="btnDrillRefill" onclick="EndgameSystem.refillDrillEnergy()" data-i18n="mine.refill_btn">⚡ +50</button>
+    <button class="sap-btn" id="btnDrillCoolCrystal" onclick="coolDrillWithFrostCrystal()" data-i18n="mine.cool_crystal_btn">❄️ +25⚡</button>
   </div>
 
   <!-- ПАНЕЛЬ РЮКЗАКА (НАСТРОЙКА 7 ЯЧЕЕК БЫСТРОГО ДОСТУПА) -->
@@ -459,8 +462,17 @@
         <b class="ltr-num" id="menuPublicIdText" style="color:#fde047; margin-inline-start:5px;">#10000</b>
       </div>
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="tribe-btn green" onclick="AdminNews.openNewsPanel()">📰 <span data-i18n="news.menu_btn">Новости</span> <span class="unread-badge" id="menuNewsUnreadBadge" style="display:none; position:static; margin-inline-start:3px;">0</span></button>
         <button type="button" class="tribe-btn blue" onclick="SocialCoop.copyMyPublicId()">📋 <span data-i18n="friends.copy_id">Копировать #ID</span></button>
         <button type="button" class="tribe-btn" onclick="openRulesPanel('rules')">📜 <span data-i18n="menu.hub.rules">Правила и Соглашение</span></button>
+      </div>
+    </div>
+
+    <div class="lang-settings-box" style="border-color:rgba(250,204,21,0.45);">
+      <div class="storage-col-head" style="color:#fde047; margin-bottom:6px;" data-i18n="promo.head">🎁 Активация промокода</div>
+      <div style="display:flex; gap:6px;">
+        <input id="promoCodeInput" class="clan-input ltr-num" maxlength="24" data-i18n-placeholder="promo.placeholder" placeholder="Введите промокод..." style="flex:1; text-transform:uppercase;">
+        <button type="button" class="dlg-btn gold" onclick="AdminNews.redeemPromoCode()" data-i18n="promo.btn">Активировать</button>
       </div>
     </div>
 
@@ -643,17 +655,71 @@
     <div id="alchemyPanelBody"></div>
   </div>
 
-  <!-- ПАНЕЛЬ «РЫНОК ДОЛИНЫ» И «ДОСКА ОБЪЯВЛЕНИЙ» (КАРАВАНЩИКИ) -->
+  <!-- ПАНЕЛЬ «ТОРГОВАЯ ЛАВКА» И МЕЖИГРОЦКИЙ «РЫНОК ДОЛИНЫ» (HAY DAY P2P) -->
   <div class="overlay-panel" id="marketPanel">
     <div class="panel-header">
-      <span data-i18n="market.panel_title">⚖️ Рынок Долины и Доска объявлений</span>
+      <span data-i18n="market.panel_title">⚖️ Торговая Лавка и Рынок Долины</span>
       <button class="close-btn" onclick="togglePanel(null)">✕</button>
     </div>
     <div class="sub-tabs">
-      <button class="sub-tab active" id="marketTab-market" onclick="ValleyMarket.switchTab('market')" data-i18n="market.tab_market">📊 Рынок Долины</button>
-      <button class="sub-tab" id="marketTab-board" onclick="ValleyMarket.switchTab('board')" data-i18n="market.tab_board">📋 Доска объявлений</button>
+      <button class="sub-tab" id="marketTab-market" onclick="ValleyMarket.switchTab('merchant')" data-i18n="market.tab_merchant">🛒 Лавка торговца</button>
+      <button class="sub-tab active" id="marketTab-board" onclick="ValleyMarket.switchTab('p2p')" data-i18n="market.tab_p2p">⚖️ Рынок Долины</button>
     </div>
     <div id="marketPanelBody"></div>
+  </div>
+
+  <!-- ПОЛНОЭКРАННАЯ ИНТЕРАКТИВНАЯ КАРТА ДОЛИНЫ (ZOOM / DRAG / ЛЕГЕНДА) -->
+  <div class="overlay-panel fullscreen-map-modal" id="fullscreenMapModal">
+    <div class="panel-header">
+      <span data-i18n="map.full_title">🗺️ Карта Долины</span>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button class="tribe-btn" onclick="FullscreenMap.adjustZoom(0.35)">＋</button>
+        <button class="tribe-btn" onclick="FullscreenMap.adjustZoom(-0.35)">－</button>
+        <button class="close-btn" onclick="FullscreenMap.closeModal()">✕</button>
+      </div>
+    </div>
+    <div class="fullmap-canvas-wrap">
+      <canvas id="fullscreenMapCanvas" width="720" height="514"></canvas>
+    </div>
+    <div class="fullmap-legend">
+      <span><i style="background:#ffffff;border:1px solid #000;"></i> <b data-i18n="map.leg_player">Вы</b></span>
+      <span><i style="background:#fb923c;"></i> <b data-i18n="map.leg_base">База</b></span>
+      <span><i style="background:#10b981;"></i> <b data-i18n="map.leg_ally">Союзники</b></span>
+      <span><i style="background:#ef4444;"></i> <b data-i18n="map.leg_enemy">Враги / Племена</b></span>
+      <span><i style="background:#22d3ee;"></i> <b data-i18n="map.leg_event">Событие</b></span>
+      <span><i style="background:#c084fc;"></i> <b data-i18n="map.leg_landmark">Руины / Алтарь</b></span>
+    </div>
+  </div>
+
+  <!-- РАЗДЕЛ «НОВОСТИ» (КАРУСЕЛЬ ДО 5 ФОТО/ВИДЕО + АВТОПЕРЕВОД НА 9 ЯЗЫКОВ) -->
+  <div class="overlay-panel" id="newsPanel">
+    <div class="panel-header">
+      <span data-i18n="news.panel_title">📰 Новости Долины</span>
+      <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+    <div id="newsPanelBody"></div>
+  </div>
+
+  <!-- СКРЫТОЕ ОКНО АВТОРИЗАЦИИ АДМИНИСТРАТОРА (3 ТАПА ПО «МЕНЮ») -->
+  <div class="dialog-modal" id="adminLoginModal">
+    <div class="dlg-name" data-i18n="admin.login_title">🔐 Вход администратора</div>
+    <div class="dlg-text" data-i18n="admin.login_desc">Введите Telegram ID и пароль администратора.</div>
+    <input id="adminLoginIdInput" class="clan-input ltr-num" type="text" placeholder="Telegram ID" style="margin-bottom:7px;">
+    <input id="adminLoginPassInput" class="clan-input" type="password" data-i18n-placeholder="admin.pass_ph" placeholder="Пароль" style="margin-bottom:7px;" onkeydown="if(event.key==='Enter') AdminNews.submitAdminLogin()">
+    <div id="adminLoginError" style="color:#f87171; font-size:11px; min-height:16px; margin-bottom:6px;"></div>
+    <div class="dlg-btns">
+      <button class="dlg-btn gold" onclick="AdminNews.submitAdminLogin()" data-i18n="admin.login_btn">Войти</button>
+      <button class="dlg-btn" onclick="AdminNews.closeAdminLoginModal()" data-i18n="common.cancel">Отмена</button>
+    </div>
+  </div>
+
+  <!-- ЗАЩИЩЁННАЯ АДМИН-ПАНЕЛЬ -->
+  <div class="overlay-panel" id="adminPanel">
+    <div class="panel-header">
+      <span data-i18n="admin.panel_title">👑 Админ-панель «Хроники Долины»</span>
+      <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+    <div id="adminPanelBody"></div>
   </div>
 
   <!-- ДИАЛОГИ С NPC -->
@@ -663,15 +729,17 @@
     <div class="dlg-btns" id="dlgBtns"></div>
   </div>
 
-  <script src="i18n.js?v=16"></script>
-  <script src="i18n_extra.js?v=16"></script>
-  <script src="config.js?v=16"></script>
-  <script src="sound_manager.js?v=16"></script>
-  <script src="world.js?v=16"></script>
-  <script src="endgame.js?v=16"></script>
-  <script src="social_coop.js?v=16"></script>
-  <script src="alchemy_market.js?v=16"></script>
-  <script src="game.js?v=16"></script>
-  <script src="online.js?v=16"></script>
+  <script src="i18n.js?v=17"></script>
+  <script src="i18n_extra.js?v=17"></script>
+  <script src="config.js?v=17"></script>
+  <script src="sound_manager.js?v=17"></script>
+  <script src="living_world.js?v=17"></script>
+  <script src="admin_news.js?v=17"></script>
+  <script src="world.js?v=17"></script>
+  <script src="endgame.js?v=17"></script>
+  <script src="social_coop.js?v=17"></script>
+  <script src="alchemy_market.js?v=17"></script>
+  <script src="game.js?v=17"></script>
+  <script src="online.js?v=17"></script>
 </body>
 </html>

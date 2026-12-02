@@ -163,18 +163,39 @@ function createInitialTribes() {
 }
 
 function makeTribeUnit(tr, isBoss, roleMode = 'patrol', spawnOffsetX = 0, spawnOffsetY = 0) {
-  const homeX = (tr.campTx + 2) * TILE_W;
-  const homeY = (tr.campTy + 4.4) * TILE_H;
+  // Спаун СТРОГО на проходимой площадке ПЕРЕД лагерем вождя (никогда внутри хитбокса здания!)
+  const homeX = (tr.campTx + 2.0) * TILE_W;
+  const homeY = (tr.campTy + 5.3) * TILE_H;
   const spr = isBoss
     ? tr.bossSprite
     : tr.unitSprites[Math.floor(Math.random() * tr.unitSprites.length)];
+  let sx = homeX + spawnOffsetX;
+  let sy = homeY + Math.max(12, spawnOffsetY);
+  const w = typeof scenes !== 'undefined' ? scenes.world : null;
+  if (w && Array.isArray(w.buildings)) {
+    const insideAny = (px, py) => w.buildings.some(b => {
+      if (b.type === 'wooden_bridge' || b.type === 'rails_track' || b.type === 'trap_spikes') return false;
+      return px >= b.tx * TILE_W - 14 && px <= (b.tx + b.w) * TILE_W + 14 &&
+             py >= b.ty * TILE_H - 14 && py <= (b.ty + b.h) * TILE_H + 14;
+    });
+    if (insideAny(sx, sy)) {
+      const rings = [
+        [0, 48], [-58, 48], [58, 48], [-96, 22], [96, 22],
+        [0, 92], [-72, 86], [72, 86], [-115, 64], [115, 64]
+      ];
+      for (const [ox, oy] of rings) {
+        const cx = homeX + ox, cy = homeY + oy;
+        if (!insideAny(cx, cy)) { sx = cx; sy = cy; break; }
+      }
+    }
+  }
   return {
     uid: `tu_${tr.id}_${isBoss ? 'boss' : 'u'}_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
     tribeId: tr.id, isBoss,
     isRanged: tr.id === 'desert' || tr.id === 'jungle' || isBoss,
     sprite: spr,
     name: isBoss ? `Вождь «${tr.name}»` : `Воин «${tr.name}»`,
-    homeX, homeY, x: homeX + spawnOffsetX, y: homeY + spawnOffsetY,
+    homeX, homeY, x: sx, y: sy,
     vx: 0, vy: 0, facingLeft: false,
     hp: isBoss ? 145 : 44, maxHp: isBoss ? 145 : 44,
     speed: isBoss ? 2.1 : 2.25, dmg: isBoss ? 0.8 : 0.48,
@@ -233,13 +254,14 @@ function carveDryPad(w, cx, cy, rx, ry, tileVal) {
   }
 }
 
-function carveStraightRavine(w, x1, y1, x2, y2, biome) {
+function carveStraightRavine(w, x1, y1, x2, y2, biome, variant = 0) {
   if (biome === 'desert') return;
   const isVert = x1 === x2;
   const start = isVert ? Math.min(y1, y2) : Math.min(x1, x2);
   const end = isVert ? Math.max(y1, y2) : Math.max(x1, x2);
+  const varIdx = variant ? 1 : 0;
 
-  // Широкий разлом/овраг: 3 клетки в ширину (физический хитбокс + визуальная ширина 3–4 клетки!)
+  // Широкий разлом/овраг: 3 клетки в ширину (единый вариант 0 или 1 на весь разлом — без мигания по тайлам!)
   for (let v = start; v <= end; v++) {
     let part = 'mid';
     if (v === start) part = isVert ? 'end_up' : 'end_left';
@@ -257,7 +279,7 @@ function carveStraightRavine(w, x1, y1, x2, y2, biome) {
       const key = `${x},${y}`;
       const lane = lat === -1 ? 'left' : (lat === 1 ? 'right' : 'center');
       if (!w.ravines[key]) {
-        w.ravines[key] = { dir: isVert ? 'v' : 'h', part, biome, lane };
+        w.ravines[key] = { dir: isVert ? 'v' : 'h', part, biome, lane, variant: varIdx };
         w.ground[y][x] = 12;
       }
     }
@@ -327,14 +349,14 @@ function generateWorldScene(explicitSeed = null) {
     }
   }
 
-  // 3) Овраги — строго ровные прямые линии без разветвлений и пересечений
-  carveStraightRavine(w, 108, 102, 108, 134, 'grass');
-  carveStraightRavine(w, 118, 146, 138, 146, 'grass');
-  carveStraightRavine(w, 304, 108, 304, 146, 'grass');
-  carveStraightRavine(w, 316, 158, 340, 158, 'grass');
-  carveStraightRavine(w, 174, 34, 174, 62, 'snow');
-  carveStraightRavine(w, 248, 32, 248, 60, 'snow');
-  carveStraightRavine(w, 212, 184, 234, 184, 'land');
+  // 3) Овраги — строго ровные прямые линии с чередованием 2 вариантов текстур (0 в Пустыне!)
+  carveStraightRavine(w, 108, 102, 108, 134, 'grass', 0);
+  carveStraightRavine(w, 118, 146, 138, 146, 'grass', 1);
+  carveStraightRavine(w, 304, 108, 304, 146, 'grass', 1);
+  carveStraightRavine(w, 316, 158, 340, 158, 'grass', 0);
+  carveStraightRavine(w, 174, 34, 174, 62, 'snow', 0);
+  carveStraightRavine(w, 248, 32, 248, 60, 'snow', 1);
+  carveStraightRavine(w, 212, 184, 234, 184, 'land', 0);
 
   // 4) Очищенный стартовый участок базы выживания (строго 3 стартовых объекта + размеченные слоты!)
   carveDryPad(w, 210, 150, 26, 20, 0);
@@ -613,13 +635,15 @@ function generateMineFloor(floorKey, levelNum, explicitSeed = null) {
     m.ground.push(row);
   }
 
-  // Подземные разломы (трещины/провалы, tile = 15): опасны, нужно обходить или ПЕРЕПРЫГИВАТЬ!
+  // Подземные разломы (трещины/провалы, tile = 15): чередуем 2 варианта (ravine_land_one/two), нужно обходить или ПЕРЕПРЫГИВАТЬ!
+  m.chasmMeta = {};
   const chasmCount = Math.min(8, 2 + levelNum);
   for (let c = 0; c < chasmCount; c++) {
     const horiz = rng() < 0.55;
     const len = 3 + Math.floor(rng() * 4);
     const sx = 6 + Math.floor(rng() * (m.w - 14));
     const sy = 6 + Math.floor(rng() * (m.h - 16));
+    const variant = c % 2;
     for (let k = 0; k < len; k++) {
       const tx = horiz ? sx + k : sx;
       const ty = horiz ? sy : sy + k;
@@ -627,6 +651,7 @@ function generateMineFloor(floorKey, levelNum, explicitSeed = null) {
       if (m.ground[ty][tx] === 13) continue; // не рвём главные рельсы и лифт
       if (Math.abs(tx - cx) <= 2 && ty >= m.h - 10) continue;
       m.ground[ty][tx] = 15;
+      m.chasmMeta[`${tx},${ty}`] = { dir: horiz ? 'h' : 'v', variant };
     }
   }
 
@@ -848,7 +873,12 @@ function isPointBlocked(wx, wy, radius = 12, isJumping = false, isBoat = false) 
     return false;
   }
   if (isMineScene() && g === 11) return true;
-  if ((g === 2 || g === 12 || g === 14) && !hasBridgeAtTile(cur, tx, ty)) return true;
+  if ((g === 2 || g === 14) && !hasBridgeAtTile(cur, tx, ty)) return true;
+  // Наземный овраг (tile = 12): пешком нельзя без моста, но ВЕРХОМ НА СКАКУНЕ можно перепрыгнуть!
+  if (g === 12 && !hasBridgeAtTile(cur, tx, ty)) {
+    const canHorseLeap = Boolean(isJumping && typeof state !== 'undefined' && state.isMounted);
+    if (!canHorseLeap) return true;
+  }
   // Подземный разлом (tile = 15): нельзя пройти пешком, но МОЖНО перепрыгнуть!
   if (g === 15 && !isJumping) return true;
 

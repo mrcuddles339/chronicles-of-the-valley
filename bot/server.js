@@ -25,6 +25,7 @@ try {
 
 const { STARS_CATALOG, getStarsItem, normalizeLang } = require('./bot_i18n');
 const { createTelegramBot } = require('./telegram');
+const { registerV17Routes } = require('./v17_routes');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -33,7 +34,7 @@ const BOT_TOKEN = (process.env.BOT_TOKEN || '').trim();
 const BOT_USERNAME = (process.env.BOT_USERNAME || 'ValleyChroniclesBot').replace(/^@/, '');
 const WEBAPP_URL = (process.env.WEBAPP_URL || '').trim();
 const CHANNEL_URL = (process.env.CHANNEL_URL || '').trim();
-const ADMIN_ID = (process.env.ADMIN_ID || '').trim();
+const ADMIN_ID = (process.env.ADMIN_TG_ID || process.env.ADMIN_ID || '').trim();
 const IS_PROD = process.env.NODE_ENV === 'production';
 const ALLOW_DEV_AUTH = !IS_PROD && (!BOT_TOKEN || process.env.ALLOW_DEV_AUTH === '1');
 
@@ -383,10 +384,11 @@ function computeCurrentDrillEnergy(row) {
   const stored = Math.max(0, Math.min(DRILL_ENERGY_MAX, Number(row.drill_energy ?? DRILL_ENERGY_MAX)));
   const lastAt = Number(row.drill_updated_at || now);
   if (stored >= DRILL_ENERGY_MAX) return { energy: DRILL_ENERGY_MAX, updatedAt: now };
-  const gained = Math.floor(Math.max(0, now - lastAt) / DRILL_REGEN_MS);
-  if (gained <= 0) return { energy: stored, updatedAt: lastAt };
-  const nextVal = Math.min(DRILL_ENERGY_MAX, stored + gained);
-  const nextUpdated = nextVal >= DRILL_ENERGY_MAX ? now : (lastAt + gained * DRILL_REGEN_MS);
+  // +10 ⚡ каждые 10 минут (600000 мс) включая оффлайн-прогресс!
+  const ticks = Math.floor(Math.max(0, now - lastAt) / DRILL_REGEN_MS);
+  if (ticks <= 0) return { energy: stored, updatedAt: lastAt };
+  const nextVal = Math.min(DRILL_ENERGY_MAX, stored + ticks * 10);
+  const nextUpdated = nextVal >= DRILL_ENERGY_MAX ? now : (lastAt + ticks * DRILL_REGEN_MS);
   return { energy: nextVal, updatedAt: nextUpdated };
 }
 
@@ -937,7 +939,9 @@ function serializePlayerPublic(row) {
     techLevels: safeJsonParse(row.tech_levels_json, { economy: 0, engineering: 0, military: 0 }),
     techResearch: safeJsonParse(row.tech_research_json, {}),
     returnStoneOwned: Boolean(row.return_stone_owned),
-    isAdmin: Boolean(ADMIN_ID && String(row.telegram_id || '') === String(ADMIN_ID)),
+    isAdmin: Boolean(Number(row.is_admin || 0) === 1 || (ADMIN_ID && String(row.telegram_id || '') === String(ADMIN_ID))),
+    isBanned: Boolean(Number(row.is_banned || 0) === 1),
+    baseLikes: Number(row.base_likes || 0),
     isGuardian: Boolean(guardianClanId && row.clan_id && Number(row.clan_id) === Number(guardianClanId)),
     xp: row.xp,
     level: row.level,
@@ -979,7 +983,7 @@ function serializePlayerPublic(row) {
 // =========================================================================
 // 6. РАЗДАЧА КЛИЕНТА (dist/ ИЛИ КОРЕНЬ), /sounds, МЕДИА-МАНИФЕСТ И MIDDLEWARE
 // =========================================================================
-app.use(express.json({ limit: '1.5mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 app.use('/assets', express.static(path.join(CLIENT_ROOT, 'assets'), { maxAge: '1h' }));
 app.use('/assets', express.static(path.join(PROJECT_ROOT, 'assets'), { maxAge: '1h' }));
@@ -988,7 +992,7 @@ app.use('/sounds', express.static(path.join(PROJECT_ROOT, 'sounds'), { maxAge: '
 
 const PUBLIC_FILES = new Set([
   'index.html', 'style.css', 'i18n.js', 'i18n_extra.js',
-  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'alchemy_market.js', 'game.js', 'online.js'
+  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'alchemy_market.js', 'living_world.js', 'admin_news.js', 'game.js', 'online.js'
 ]);
 app.get('/', (req, res) => res.sendFile(path.join(CLIENT_ROOT, 'index.html')));
 app.get('/:file', (req, res, next) => {
@@ -2018,7 +2022,7 @@ app.get('/api/pvp/leaderboard', requireAuth, (req, res) => {
     SELECT p.user_id, p.name, p.furnace_lv, p.furnace_star, p.level, p.war_stars, p.boss_damage_total, p.vip_until, p.clan_id, c.tag AS clan_tag
     FROM players p
     LEFT JOIN clans c ON c.id = p.clan_id
-    WHERE p.user_id NOT LIKE 'npc_%'
+    WHERE p.user_id NOT LIKE 'npc_%' AND COALESCE(p.is_admin, 0) = 0
     ORDER BY p.war_stars DESC, p.boss_damage_total DESC, p.xp DESC
     LIMIT 20
   `).all().map(p => ({
@@ -3059,6 +3063,17 @@ setInterval(() => {
     }
   } catch {}
 }, 30000);
+
+const v17 = registerV17Routes({
+  app,
+  db,
+  io,
+  requireAuth,
+  telegramBot,
+  safeJsonParse,
+  isUserOnline,
+  computeCurrentDrillEnergy
+});
 
 telegramBot.start();
 
