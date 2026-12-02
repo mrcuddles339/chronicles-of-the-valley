@@ -625,12 +625,37 @@ const SPRITE_PATHS = {
   tier_rank_5: 'assets/tier_rank_5.png',
   citadel_fortress: 'assets/citadel_fortress.png',
   clan_castle: 'assets/clan_castle.png',
-  guardian_crown_badge: 'assets/guardian_crown_badge.png'
+  guardian_crown_badge: 'assets/guardian_crown_badge.png',
+
+  // === V16: ЭКОНОМИКА БИОМОВ, КРАФТ, КУЛИНАРИЯ, АЛХИМИЧЕСКАЯ ЛАБОРАТОРИЯ И ЗЕЛЬЯ ===
+  building_alchemy_lab: 'assets/building_alchemy_lab.png',
+  building_alchemy_lab_damaged: 'assets/building_alchemy_lab_damaged.png',
+  alchemy_lab_interior: 'assets/alchemy_lab_interior.png',
+  res_quartz_sand: 'assets/res_quartz_sand.png',
+  res_cactus_juice: 'assets/res_cactus_juice.png',
+  res_frost_crystal: 'assets/res_frost_crystal.png',
+  res_medicinal_herbs: 'assets/res_medicinal_herbs.png',
+  res_tree_resin: 'assets/res_tree_resin.png',
+  res_plant_fiber: 'assets/res_plant_fiber.png',
+  mat_glass: 'assets/mat_glass.png',
+  mat_rope: 'assets/mat_rope.png',
+  mat_tanned_leather: 'assets/mat_tanned_leather.png',
+  craft_reinforced_backpack: 'assets/craft_reinforced_backpack.png',
+  craft_horse_saddle: 'assets/craft_horse_saddle.png',
+  craft_composite_bow: 'assets/craft_composite_bow.png',
+  food_hearty_stew: 'assets/food_hearty_stew.png',
+  food_berry_pie: 'assets/food_berry_pie.png',
+  item_repair_kit: 'assets/item_repair_kit.png',
+  ammo_fire_arrows: 'assets/ammo_fire_arrows.png',
+  potion_energy_brew: 'assets/potion_energy_brew.png',
+  potion_healing_elixir: 'assets/potion_healing_elixir.png',
+  potion_frost_shield: 'assets/potion_frost_shield.png',
+  potion_stone_skin: 'assets/potion_stone_skin.png'
 };
 
 // Все эндгейм-текстуры и Печь ур. 1–10 уже добавлены в assets/ (фолбэк пуст, грузим напрямую)
 const FUTURE_SPRITE_FALLBACKS = {};
-const ASSET_CACHE_VER = '15';
+const ASSET_CACHE_VER = '16b';
 
 function resolveSpriteKey(rawName) {
   const aliased = ICON_ALIASES[rawName] || rawName;
@@ -713,7 +738,31 @@ const ICON_ALIASES = {
   chestItems: 'chest_inventory',
   treasureMaps: 'treasure_map_inventory',
   hasBoat: 'player_boat',
-  fox_pet: 'arctic_fox_pet'
+  fox_pet: 'arctic_fox_pet',
+  // V16: ресурсы биомов, материалы, экипировка, кулинария, зелья
+  res_quartz_sand: 'res_quartz_sand',
+  res_cactus_juice: 'res_cactus_juice',
+  res_frost_crystal: 'res_frost_crystal',
+  res_medicinal_herbs: 'res_medicinal_herbs',
+  res_tree_resin: 'res_tree_resin',
+  res_plant_fiber: 'res_plant_fiber',
+  res_hide: 'mat_tanned_leather',
+  res_berries: 'berry_bush',
+  mat_glass: 'mat_glass',
+  mat_rope: 'mat_rope',
+  mat_tanned_leather: 'mat_tanned_leather',
+  craft_reinforced_backpack: 'craft_reinforced_backpack',
+  craft_horse_saddle: 'craft_horse_saddle',
+  craft_composite_bow: 'craft_composite_bow',
+  food_hearty_stew: 'food_hearty_stew',
+  food_berry_pie: 'food_berry_pie',
+  item_repair_kit: 'item_repair_kit',
+  ammo_fire_arrows: 'ammo_fire_arrows',
+  potion_energy_brew: 'potion_energy_brew',
+  potion_healing_elixir: 'potion_healing_elixir',
+  potion_frost_shield: 'potion_frost_shield',
+  potion_stone_skin: 'potion_stone_skin',
+  alchemy_lab: 'building_alchemy_lab'
 };
 
 const RESOURCE_NAMES = {
@@ -734,7 +783,16 @@ const RESOURCE_NAMES = {
   pumpkinSoup: 'Тыквенный суп', strawberryPie: 'Клубничный пирог', cookedFish: 'Царская уха',
   torches: 'Факелы', medkits: 'Аптечки', arrows: 'Стрелы', hasBow: 'Боевой Лук',
   hasFishingRod: 'Удочка', fenceItems: 'Забор', chestItems: 'Сундук',
-  treasureMaps: 'Карта сокровищ', hasBoat: 'Лодка'
+  treasureMaps: 'Карта сокровищ', hasBoat: 'Лодка',
+  res_quartz_sand: 'Кварцевый песок', res_cactus_juice: 'Кактусовый сок',
+  res_frost_crystal: 'Морозный кристалл', res_medicinal_herbs: 'Целебные травы',
+  res_tree_resin: 'Древесная смола', res_plant_fiber: 'Растительное волокно',
+  res_hide: 'Шкура зверя', res_berries: 'Лесные ягоды',
+  mat_glass: 'Стекло', mat_rope: 'Прочная верёвка', mat_tanned_leather: 'Выделанная кожа',
+  food_hearty_stew: 'Сытное рагу', food_berry_pie: 'Ягодный пирог',
+  item_repair_kit: 'Ремкомплект', ammo_fire_arrows: 'Огненные стрелы',
+  potion_energy_brew: 'Энергетический эликсир', potion_healing_elixir: 'Большое зелье исцеления',
+  potion_frost_shield: 'Зелье морозостойкости', potion_stone_skin: 'Зелье каменной кожи'
 };
 
 const TERRAIN_SPRITE_PREFIXES = [
@@ -967,7 +1025,8 @@ const WARMUP_WORLD_SPRITES = [
   'barracks_lv1', 'hangar_lv1', 'trap_spikes', 'trap_minefield', 'trap_turret_lv1',
   'unit_infantry_atk', 'unit_infantry_hurt', 'unit_archer_atk', 'unit_archer_hurt', 'unit_armored_car_atk', 'unit_armored_car_hurt',
   'snow_one', 'sand_one', 'tavern_interior', 'forge_interior', 'warehouse_interior', 'barracks_interior', 'hangar_interior', 'characters_hut_interior',
-  'ice_citadel_interior', 'hunters_hut_interior', 'caravaneers_tent_interior', 'great_pyramid_interior', 'shamans_hut_interior', 'ancient_jungle_interior'
+  'ice_citadel_interior', 'hunters_hut_interior', 'caravaneers_tent_interior', 'great_pyramid_interior', 'shamans_hut_interior', 'ancient_jungle_interior',
+  'building_alchemy_lab', 'building_alchemy_lab_damaged', 'alchemy_lab_interior'
 ];
 
 let bgWarmupStarted = false;
@@ -1019,6 +1078,7 @@ const INTERIOR_BG_MAP = {
   barracks: 'barracks_interior',
   hangar: 'hangar_interior',
   tech_archive: 'forge_interior',
+  alchemy_lab: 'alchemy_lab_interior',
   hiring_house: 'tavern_interior',
   // 6 зданий биомов с готовыми текстурами интерьера:
   ice_citadel: 'ice_citadel_interior',
@@ -1192,7 +1252,28 @@ const STORABLE_KEYS = [
   { key: 'medkits', name: 'Аптечки', ico: 'medkits' },
   { key: 'fenceItems', name: 'Секции забора', ico: 'fenceItems' },
   { key: 'chestItems', name: 'Сундуки', ico: 'chestItems' },
-  { key: 'treasureMaps', name: 'Карты сокровищ', ico: 'treasureMaps' }
+  { key: 'treasureMaps', name: 'Карты сокровищ', ico: 'treasureMaps' },
+  // V16: Новые ресурсы биомов и материалы (СТРОГО только Инвентарь/Склад — запрещены в хотбаре!)
+  { key: 'res_quartz_sand', name: 'Кварцевый песок', ico: 'res_quartz_sand', noHotbar: true },
+  { key: 'mat_glass', name: 'Стекло', ico: 'mat_glass', noHotbar: true },
+  { key: 'res_cactus_juice', name: 'Кактусовый сок', ico: 'res_cactus_juice', noHotbar: true },
+  { key: 'res_frost_crystal', name: 'Морозный кристалл', ico: 'res_frost_crystal', noHotbar: true },
+  { key: 'res_medicinal_herbs', name: 'Целебные травы', ico: 'res_medicinal_herbs', noHotbar: true },
+  { key: 'res_tree_resin', name: 'Древесная смола', ico: 'res_tree_resin', noHotbar: true },
+  { key: 'res_plant_fiber', name: 'Растительное волокно', ico: 'res_plant_fiber', noHotbar: true },
+  { key: 'res_hide', name: 'Шкура зверя', ico: 'res_hide', noHotbar: true },
+  { key: 'res_berries', name: 'Лесные ягоды', ico: 'res_berries', noHotbar: true },
+  { key: 'mat_rope', name: 'Прочная верёвка', ico: 'mat_rope', noHotbar: true },
+  { key: 'mat_tanned_leather', name: 'Выделанная кожа', ico: 'mat_tanned_leather', noHotbar: true },
+  // V16: Кулинария, боевые расходники и алхимические зелья (РАЗРЕШЕНЫ в хотбаре 1–7!)
+  { key: 'food_hearty_stew', name: 'Сытное рагу', ico: 'food_hearty_stew', edible: true },
+  { key: 'food_berry_pie', name: 'Ягодный пирог', ico: 'food_berry_pie', edible: true },
+  { key: 'item_repair_kit', name: 'Ремкомплект', ico: 'item_repair_kit', usable: true },
+  { key: 'ammo_fire_arrows', name: 'Огненные стрелы', ico: 'ammo_fire_arrows', isAmmo: true },
+  { key: 'potion_energy_brew', name: 'Энергетический эликсир', ico: 'potion_energy_brew', potion: true },
+  { key: 'potion_healing_elixir', name: 'Большое зелье исцеления', ico: 'potion_healing_elixir', potion: true },
+  { key: 'potion_frost_shield', name: 'Зелье морозостойкости', ico: 'potion_frost_shield', potion: true },
+  { key: 'potion_stone_skin', name: 'Зелье каменной кожи', ico: 'potion_stone_skin', potion: true }
 ];
 
 const SAPLING_OPTIONS = [
@@ -1419,6 +1500,15 @@ const BUILDINGS_CATALOG = {
     cost: { wood: 65, stone: 55, steel: 28, parts: 18 },
     desc: 'Исследовательский центр (открывается с Печи Ур.6): 3 ветки технологий по 30 уровней с параллельной очередью.'
   },
+  alchemy_lab: {
+    id: 'alchemy_lab', name: 'Алхимическая лаборатория', sprite: 'building_alchemy_lab',
+    sprites: ['building_alchemy_lab', 'building_alchemy_lab', 'building_alchemy_lab'],
+    damagedSprite: 'building_alchemy_lab_damaged',
+    w: 3, h: 3, survivalBase: true, hasInterior: true, hiddenInBuild: false, uniqueLimit: 1, maxLevel: 10, minFurnaceLv: 7,
+    slotKinds: ['economy', 'heavy'],
+    cost: { stone: 40, wood: 30, mat_glass: 10, iron: 8, res_frost_crystal: 5 },
+    desc: 'Лаборатория зельеварения (открывается строго с Печи Ур.7): варка эликсиров энергии, исцеления, морозостойкости и каменной кожи.'
+  },
   blacksmith: { id: 'blacksmith', name: 'Оружейная Кузница', sprite: 'forge', w: 3, h: 3, hasInterior: true, cost: { wood: 14, stone: 16, iron: 6 }, desc: 'Кузница мастера Брута для ковки снаряжения.' },
   tavern: { id: 'tavern', name: 'Гранд-Таверна', sprite: 'tavern', w: 3, h: 3, hasInterior: true, cost: { wood: 22, stone: 12, gold: 40 }, desc: 'Место отдыха путников и героев долины.' },
   forester_hut: { id: 'forester_hut', name: 'Дом Лесника', sprite: 'foresters_hut', w: 3, h: 3, hasInterior: true, cost: { wood: 16, stone: 6 }, desc: 'Избушка охотника и лесника.' },
@@ -1432,7 +1522,7 @@ const BUILDINGS_CATALOG = {
   rails_track: { id: 'rails_track', name: 'Железная Дорога', sprite: 'rails', w: 1, h: 1, isRail: true, cost: { wood: 1, iron: 2 }, desc: 'Соедините захваченные лагеря со Складом — пойдут вагонетки!' },
   fence: { id: 'fence', name: 'Деревянный Забор', sprite: 'vertical_wooden_fence', w: 1, h: 1, cost: { wood: 2 }, desc: 'Укрепление периметра города. Поворот: Q.' },
   stone_wall: { id: 'stone_wall', name: 'Каменная Стена', sprite: 'vertical_stone_fence', w: 1, h: 1, cost: { stone: 3 }, desc: 'Крепкая стена для защиты от набегов. Поворот: Q.' },
-  green_fence: { id: 'green_fence', name: 'Живая Изгородь', sprite: 'vertical_green_fence', w: 1, h: 1, cost: { wood: 2, seeds: 1 }, desc: 'Декоративная изгородь для сада. Поворот: Q.' },
+  green_fence: { id: 'green_fence', name: 'Живая Изгородь', sprite: 'vertical_green_fence', w: 1, h: 1, cost: { wood: 2, res_plant_fiber: 1 }, desc: 'Декоративная изгородь для сада. Поворот: Q.' },
   chest_box: { id: 'chest_box', name: 'Сундук', sprite: 'chest', w: 1, h: 1, cost: { wood: 6, iron: 1 }, desc: 'Личное хранилище для ресурсов.' },
   loot_storage: { id: 'loot_storage', name: 'Склад Добычи', sprite: 'loot_storage', w: 2, h: 2, cost: { wood: 12, stone: 8 }, desc: 'Сюда приносят добычу рабочие, вагонетки и дань племён.' },
   bulletin_board: { id: 'bulletin_board', name: 'Биржа Рабочих', sprite: 'bulletin_board', w: 2, h: 1, cost: { wood: 8 }, desc: 'Наём рабочих на автономную добычу (1м–8ч).' },
@@ -1602,7 +1692,90 @@ const CRAFT_RECIPES = [
   { id: 'c_meat_car', cat: 'surv', name: 'Мясо с Морковью', icon: 'meat_with_carrots_inventory', desc: 'Бафф ×2 добыча в шахте на 5 мин + 25 HP', cost: { rawMeat: 2, carrot: 2 }, give: { meatCarrots: 1 } },
   { id: 'c_soup', cat: 'surv', name: 'Тыквенный Суп', icon: 'pumpkin_soup_inventory', desc: 'Щит -35% урона на 5 мин + 45 Сытости', cost: { pumpkin: 2, milk: 1 }, give: { pumpkinSoup: 1 } },
   { id: 'c_pie', cat: 'surv', name: 'Клубничный Пирог', icon: 'strawberry_pie_inventory', desc: '+30% скорость бега на 5 мин + 40 Сытости', cost: { strawberry: 2, wheat: 2 }, give: { strawberryPie: 1 } },
-  { id: 'c_fish', cat: 'surv', name: 'Царская Уха', icon: 'cooked_fish_inventory', desc: '+55 Сытости, +35 HP и +30% скорость на 5 мин', cost: { rawFish: 2, carrot: 1 }, give: { cookedFish: 1 } }
+  { id: 'c_fish', cat: 'surv', name: 'Царская Уха', icon: 'cooked_fish_inventory', desc: '+55 Сытости, +35 HP и +30% скорость на 5 мин', cost: { rawFish: 2, carrot: 1 }, give: { cookedFish: 1 } },
+
+  // === V16: ПРОМЕЖУТОЧНЫЕ МАТЕРИАЛЫ, ЭКИПИРОВКА, КУЛИНАРИЯ И БОЕВЫЕ РАСХОДНИКИ ===
+  { id: 'mat_rope', cat: 'blocks', name: 'Прочная верёвка', icon: 'mat_rope', desc: 'Материал ремесла для рюкзака, сбруи и композитного лука', cost: { res_plant_fiber: 3 }, give: { mat_rope: 1 } },
+  { id: 'mat_tanned_leather', cat: 'blocks', name: 'Выделанная кожа', icon: 'mat_tanned_leather', desc: 'Прочная кожа для снаряжения и сбруи', cost: { res_hide: 2, res_tree_resin: 1 }, give: { mat_tanned_leather: 1 } },
+  { id: 'mat_glass', cat: 'blocks', name: 'Стекло (выплавка)', icon: 'mat_glass', desc: 'Переплавляется из кварцевого песка для колб и Алхимической лаборатории', cost: { res_quartz_sand: 2, coal: 1 }, give: { mat_glass: 1 } },
+
+  { id: 'craft_reinforced_backpack', cat: 'tools', name: 'Укреплённый рюкзак', icon: 'craft_reinforced_backpack', desc: 'Навсегда увеличивает вместимость личного инвентаря на +10 слотов', cost: { mat_tanned_leather: 4, mat_rope: 2, iron: 2 }, oneTimeUpgrade: 'reinforced_backpack' },
+  { id: 'craft_horse_saddle', cat: 'tools', name: 'Конская сбруя', icon: 'craft_horse_saddle', desc: 'Навсегда +15% скорости на коне и -50% расхода выносливости в прыжке', cost: { mat_tanned_leather: 5, mat_rope: 3, iron: 2 }, oneTimeUpgrade: 'horse_saddle' },
+  { id: 'craft_composite_bow', cat: 'tools', name: 'Усиленный композитный лук', icon: 'craft_composite_bow', desc: 'Навсегда +45% урона и +35% дальности стрел (перезарядка 1.5с)', cost: { wood: 4, mat_rope: 2, mat_tanned_leather: 2, res_tree_resin: 1 }, oneTimeUpgrade: 'composite_bow', give: { hasBow: 1 } },
+  { id: 'ammo_fire_arrows', cat: 'tools', name: 'Огненные стрелы (×10)', icon: 'ammo_fire_arrows', desc: 'Повышенный урон по врагам и боссам + поджог цели на 3 сек', cost: { wood: 2, coal: 1, res_tree_resin: 1 }, give: { ammo_fire_arrows: 10 } },
+  { id: 'item_repair_kit', cat: 'blocks', name: 'Ремкомплект', icon: 'item_repair_kit', desc: 'Мгновенно чинит любое повреждённое здание базы в 1 клик', cost: { wood: 3, iron: 1, res_tree_resin: 1 }, give: { item_repair_kit: 1 } },
+
+  { id: 'food_hearty_stew', cat: 'surv', name: 'Сытное рагу', icon: 'food_hearty_stew', desc: '+80% Сытости, +30 HP и бафф «Сытость путника» (+15% скорости на 10 мин)', cost: { rawMeat: 2, carrot: 2 }, give: { food_hearty_stew: 1 } },
+  { id: 'food_berry_pie', cat: 'surv', name: 'Ягодный пирог', icon: 'food_berry_pie', desc: '+50% Сытости и мгновенно +15⚡ выносливости/энергии бура', cost: { res_berries: 3, wheat: 2 }, give: { food_berry_pie: 1 } }
+];
+
+// === V16: РЕЦЕПТЫ ЗЕЛЬЕВАРЕНИЯ В АЛХИМИЧЕСКОЙ ЛАБОРАТОРИИ (ПЕЧЬ УР. 7+) ===
+const ALCHEMY_RECIPES = [
+  {
+    id: 'potion_energy_brew',
+    icon: 'potion_energy_brew',
+    minFurnaceLv: 7,
+    cost: { res_cactus_juice: 2, res_medicinal_herbs: 2, mat_glass: 1 },
+    give: { potion_energy_brew: 1 }
+  },
+  {
+    id: 'potion_healing_elixir',
+    icon: 'potion_healing_elixir',
+    minFurnaceLv: 7,
+    cost: { res_medicinal_herbs: 3, res_cactus_juice: 1, mat_glass: 1 },
+    give: { potion_healing_elixir: 1 }
+  },
+  {
+    id: 'potion_frost_shield',
+    icon: 'potion_frost_shield',
+    minFurnaceLv: 7,
+    cost: { res_frost_crystal: 2, res_tree_resin: 2, mat_glass: 1 },
+    give: { potion_frost_shield: 1 }
+  },
+  {
+    id: 'potion_stone_skin',
+    icon: 'potion_stone_skin',
+    minFurnaceLv: 7,
+    cost: { res_frost_crystal: 2, iron: 2, res_medicinal_herbs: 1, mat_glass: 1 },
+    give: { potion_stone_skin: 1 }
+  }
+];
+
+// === V16: СПРАВОЧНИК ТОВАРОВ «РЫНКА ДОЛИНЫ» (КОРИДОР ЦЕН 50%–200%, ПРИВЯЗКА К ПЕЧИ) ===
+const VALLEY_MARKET_CATALOG = [
+  // Базовые ресурсы (Печь Ур. 1+)
+  { id: 'wood', basePrice: 3, minFurnaceLv: 1, cat: 'res', pack: 5 },
+  { id: 'stone', basePrice: 4, minFurnaceLv: 1, cat: 'res', pack: 5 },
+  { id: 'coal', basePrice: 6, minFurnaceLv: 1, cat: 'res', pack: 5 },
+  { id: 'iron', basePrice: 10, minFurnaceLv: 1, cat: 'res', pack: 3 },
+  { id: 'wheat', basePrice: 4, minFurnaceLv: 1, cat: 'food', pack: 5 },
+  { id: 'carrot', basePrice: 5, minFurnaceLv: 1, cat: 'food', pack: 5 },
+  { id: 'rawMeat', basePrice: 8, minFurnaceLv: 1, cat: 'food', pack: 3 },
+  { id: 'res_berries', basePrice: 5, minFurnaceLv: 1, cat: 'food', pack: 5 },
+  // Ресурсы биомов (Печь Ур. 2–5)
+  { id: 'res_plant_fiber', basePrice: 5, minFurnaceLv: 2, cat: 'res', pack: 5 },
+  { id: 'res_hide', basePrice: 12, minFurnaceLv: 2, cat: 'res', pack: 3 },
+  { id: 'res_tree_resin', basePrice: 14, minFurnaceLv: 2, cat: 'res', pack: 3 },
+  { id: 'res_quartz_sand', basePrice: 12, minFurnaceLv: 2, cat: 'res', pack: 4 },
+  { id: 'res_cactus_juice', basePrice: 15, minFurnaceLv: 3, cat: 'res', pack: 3 },
+  { id: 'res_medicinal_herbs', basePrice: 16, minFurnaceLv: 3, cat: 'res', pack: 3 },
+  { id: 'res_frost_crystal', basePrice: 28, minFurnaceLv: 4, cat: 'res', pack: 2 },
+  // Материалы ремесла (Печь Ур. 2–4)
+  { id: 'mat_rope', basePrice: 18, minFurnaceLv: 2, cat: 'mat', pack: 2 },
+  { id: 'mat_glass', basePrice: 26, minFurnaceLv: 3, cat: 'mat', pack: 2 },
+  { id: 'mat_tanned_leather', basePrice: 34, minFurnaceLv: 3, cat: 'mat', pack: 2 },
+  { id: 'steel', basePrice: 24, minFurnaceLv: 3, cat: 'mat', pack: 2 },
+  { id: 'parts', basePrice: 30, minFurnaceLv: 3, cat: 'mat', pack: 2 },
+  // Кулинария и расходники (Печь Ур. 2–4)
+  { id: 'food_berry_pie', basePrice: 28, minFurnaceLv: 2, cat: 'food', pack: 1 },
+  { id: 'food_hearty_stew', basePrice: 44, minFurnaceLv: 3, cat: 'food', pack: 1 },
+  { id: 'item_repair_kit', basePrice: 48, minFurnaceLv: 3, cat: 'consumable', pack: 1 },
+  { id: 'ammo_fire_arrows', basePrice: 36, minFurnaceLv: 4, cat: 'consumable', pack: 10 },
+  // Алхимические зелья (Печь Ур. 6–7)
+  { id: 'potion_energy_brew', basePrice: 95, minFurnaceLv: 6, cat: 'potion', pack: 1 },
+  { id: 'potion_healing_elixir', basePrice: 110, minFurnaceLv: 6, cat: 'potion', pack: 1 },
+  { id: 'potion_frost_shield', basePrice: 120, minFurnaceLv: 7, cat: 'potion', pack: 1 },
+  { id: 'potion_stone_skin', basePrice: 135, minFurnaceLv: 7, cat: 'potion', pack: 1 }
 ];
 
 const SKILL_TREE_DEF = {
@@ -1633,7 +1806,7 @@ const SKILL_TREE_DEF = {
 };
 
 const WORKER_CONTRACTS = [
-  { id: 'w_wood_fast', worker: 'Лесоруб (Быстрый)', icon: 'forester', desc: '+14 Дерева, +6 Семян на Склад', costGold: 15, durationSec: 60, reward: { wood: 14, seeds: 6 } },
+  { id: 'w_wood_fast', worker: 'Лесоруб (Быстрый)', icon: 'forester', desc: '+14 Дерева, +6 Семян на Склад', costGold: 15, durationSec: 60, reward: { wood: 14, seed_wheat: 6, res_tree_resin: 2 } },
   { id: 'w_stone_fast', worker: 'Каменотёс (Быстрый)', icon: 'miner', desc: '+14 Камня, +6 Угля на Склад', costGold: 18, durationSec: 90, reward: { stone: 14, coal: 6 } },
   { id: 'w_iron_mid', worker: 'Рудокоп (Средний)', icon: 'miner', desc: '+16 Железа, +10 Угля, +4 Обсидиана', costGold: 45, durationSec: 600, reward: { iron: 16, coal: 10, obsidian: 4 } },
   { id: 'w_farm_mid', worker: 'Фермер (Средний)', icon: 'dealer', desc: '+12 Пшеницы, +8 Моркови, +6 Тыкв', costGold: 35, durationSec: 480, reward: { wheat: 12, carrot: 8, pumpkin: 6 } },
@@ -2100,6 +2273,14 @@ function createDefaultState() {
     wheat: 3, carrot: 0, pumpkin: 0, strawberry: 0,
     milk: 0, truffle: 0, rawMeat: 0, rawFish: 0,
     bread: 3, cookedMeat: 0, cheese: 0, meatCarrots: 0, pumpkinSoup: 0, strawberryPie: 0, cookedFish: 0,
+    res_quartz_sand: 0, mat_glass: 0, res_cactus_juice: 0, res_frost_crystal: 0,
+    res_medicinal_herbs: 0, res_tree_resin: 0, res_plant_fiber: 0, res_hide: 0, res_berries: 0,
+    mat_rope: 0, mat_tanned_leather: 0,
+    food_hearty_stew: 0, food_berry_pie: 0, item_repair_kit: 0, ammo_fire_arrows: 0,
+    potion_energy_brew: 0, potion_healing_elixir: 0, potion_frost_shield: 0, potion_stone_skin: 0,
+    upgrades: { reinforced_backpack: false, horse_saddle: false, composite_bow: false },
+    statusEffects: { poisonUntil: 0, burnUntil: 0 },
+    lastBowShotAt: 0,
     torches: 4, medkits: 1, arrows: 0, hasBow: 0, hasFishingRod: 0, hasBoat: 0,
     fenceItems: 0, chestItems: 0, treasureMaps: 0,
 
@@ -2140,7 +2321,7 @@ function createDefaultState() {
     dayTimeSec: 180,
     tilledTiles: [],
     worldRespawnQueue: [],
-    activeBuffs: { speedUntil: 0, shieldUntil: 0, miningUntil: 0 },
+    activeBuffs: { speedUntil: 0, travelerSpeedUntil: 0, shieldUntil: 0, stoneSkinUntil: 0, frostShieldUntil: 0, miningUntil: 0 },
     activeJobs: [], activeTreasures: [], cargoTrains: [],
     placedTorches: { world: [], mine1: [], mine2: [], mine3: [], mine4: [], mine5: [], interior: [] },
     crops: [], lilyPads: [], birds: [], animals: [],
@@ -2207,19 +2388,23 @@ function getReputationInfo() {
 }
 
 // Строгий белый список предметов, разрешённых для панели быстрого доступа (слоты 1–7):
-// ТОЛЬКО инструменты/оружие (вкл. лук и стрелы), все семена/саженцы, еда, аптечки и факелы!
-// Руды, камень, брёвна, слитки, ускорители, провизия и чертежи — СТРОГО только в Инвентаре/Рюкзаке.
+// ТОЛЬКО инструменты/оружие (вкл. лук, обычные и огненные стрелы), семена/саженцы, еда, зелья, ремкомплекты, аптечки и факелы!
+// Новые ресурсы биомов (кварцевый песок, смола, кристаллы, травы, волокно, сок, шкуры, ягоды) и материалы (стекло, верёвка, кожа) — СТРОГО запрещены в хотбаре!
 const HOTBAR_ALLOWED_IDS = new Set([
-  'axe', 'pickaxe', 'drill', 'sword', 'shovel', 'hoe', 'bow', 'arrows', 'fishing_rod', 'boat_item',
+  'axe', 'pickaxe', 'drill', 'sword', 'shovel', 'hoe', 'bow', 'arrows', 'ammo_fire_arrows', 'fishing_rod', 'boat_item',
   'seed_wheat', 'seed_carrot', 'seed_pumpkin', 'seed_strawberry',
   'seed_berry', 'seed_oak', 'seed_pine', 'seed_winter_pine', 'seed_palm',
   'bread', 'cookedMeat', 'cheese', 'meatCarrots', 'pumpkinSoup', 'strawberryPie', 'cookedFish',
-  'medkit', 'torch'
+  'food_hearty_stew', 'food_berry_pie',
+  'item_repair_kit', 'medkit', 'torch',
+  'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin'
 ]);
 
 function normalizeHotbarItemId(rawId) {
   if (!rawId) return null;
-  const id = String(rawId).startsWith('item_') ? String(rawId).slice(5) : String(rawId);
+  const raw = String(rawId);
+  if (raw === 'item_repair_kit') return 'item_repair_kit';
+  const id = raw.startsWith('item_') ? raw.slice(5) : raw;
   if (id === 'seeds') return 'seed_wheat';
   if (id === 'torches') return 'torch';
   if (id === 'medkits') return 'medkit';
@@ -2227,6 +2412,10 @@ function normalizeHotbarItemId(rawId) {
   if (id === 'hasFishingRod') return 'fishing_rod';
   if (id === 'hasBoat') return 'boat_item';
   return id;
+}
+
+function getInventorySlotLimit() {
+  return 24 + (state?.upgrades?.reinforced_backpack ? 10 : 0);
 }
 
 function isAllowedInHotbar(rawId) {
@@ -2295,6 +2484,9 @@ function getBaseBuildingSprite(b) {
   if (isBuildingUnderConstruction(b)) return 'build_scaffold';
   const def = BUILDINGS_CATALOG[b.type];
   if (!def) return 'characters_hut';
+  if (b.isDamaged && def.damagedSprite) {
+    return def.damagedSprite;
+  }
   if (b.type === 'central_furnace' && state.furnaceFrozen && def.frozenSprite) {
     return def.frozenSprite;
   }
@@ -2310,7 +2502,7 @@ function getBaseBuildingSprite(b) {
 const BUILD_TIMES_LV1_10 = [0, 20, 120, 600, 2100, 7200, 21600, 57600, 129600, 259200];
 
 // Повышаем базовый maxLevel всех улучшаемых построек до 10 (+ звёзды Закалки Печи)
-['base_mine', 'base_shop', 'warehouse', 'workshop', 'barracks', 'hangar', 'hospital', 'tech_archive', 'tower', 'trap_spikes', 'trap_minefield', 'trap_turret'].forEach(k => {
+['base_mine', 'base_shop', 'warehouse', 'workshop', 'barracks', 'hangar', 'hospital', 'tech_archive', 'alchemy_lab', 'tower', 'trap_spikes', 'trap_minefield', 'trap_turret'].forEach(k => {
   if (BUILDINGS_CATALOG[k]) {
     BUILDINGS_CATALOG[k].maxLevel = 10;
     if (k === 'tower') BUILDINGS_CATALOG[k].survivalBase = true;

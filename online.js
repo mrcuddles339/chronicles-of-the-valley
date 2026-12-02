@@ -197,9 +197,18 @@ const OnlineClient = {
     const hasLocal = Boolean(localStorage.getItem(localSaveKey));
     if (!hasLocal && srvPlayer.buildings && srvPlayer.buildings.length > 0) {
       const r = srvPlayer.resources || {};
-      ['gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups', 'depth_relics'].forEach(k => {
+      [
+        'gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups', 'depth_relics',
+        'res_quartz_sand', 'mat_glass', 'res_cactus_juice', 'res_frost_crystal', 'res_medicinal_herbs',
+        'res_tree_resin', 'res_plant_fiber', 'res_hide', 'res_berries', 'mat_rope', 'mat_tanned_leather',
+        'food_hearty_stew', 'food_berry_pie', 'item_repair_kit', 'ammo_fire_arrows',
+        'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin'
+      ].forEach(k => {
         if (typeof r[k] === 'number') state[k] = r[k];
       });
+      if (srvPlayer.fullState?.upgrades && typeof srvPlayer.fullState.upgrades === 'object') {
+        state.upgrades = { ...(state.upgrades || {}), ...srvPlayer.fullState.upgrades };
+      }
       if (Array.isArray(srvPlayer.fullState?.tilledTiles)) {
         state.tilledTiles = [...srvPlayer.fullState.tilledTiles];
         if (typeof scenes !== 'undefined' && scenes.world && scenes.world.ground) {
@@ -456,7 +465,29 @@ const OnlineClient = {
         parts: Math.floor(state.parts || 0),
         blueprints: Math.floor(state.blueprints || 0),
         speedups: Math.floor(state.speedups || 0),
-        depth_relics: Math.floor(state.depth_relics || 0)
+        depth_relics: Math.floor(state.depth_relics || 0),
+        res_quartz_sand: Math.floor(state.res_quartz_sand || 0),
+        mat_glass: Math.floor(state.mat_glass || 0),
+        res_cactus_juice: Math.floor(state.res_cactus_juice || 0),
+        res_frost_crystal: Math.floor(state.res_frost_crystal || 0),
+        res_medicinal_herbs: Math.floor(state.res_medicinal_herbs || 0),
+        res_tree_resin: Math.floor(state.res_tree_resin || 0),
+        res_plant_fiber: Math.floor(state.res_plant_fiber || 0),
+        res_hide: Math.floor(state.res_hide || 0),
+        res_berries: Math.floor(state.res_berries || 0),
+        mat_rope: Math.floor(state.mat_rope || 0),
+        mat_tanned_leather: Math.floor(state.mat_tanned_leather || 0),
+        food_hearty_stew: Math.floor(state.food_hearty_stew || 0),
+        food_berry_pie: Math.floor(state.food_berry_pie || 0),
+        item_repair_kit: Math.floor(state.item_repair_kit || 0),
+        ammo_fire_arrows: Math.floor(state.ammo_fire_arrows || 0),
+        potion_energy_brew: Math.floor(state.potion_energy_brew || 0),
+        potion_healing_elixir: Math.floor(state.potion_healing_elixir || 0),
+        potion_frost_shield: Math.floor(state.potion_frost_shield || 0),
+        potion_stone_skin: Math.floor(state.potion_stone_skin || 0)
+      },
+      fullState: {
+        upgrades: state.upgrades || { reinforced_backpack: false, horse_saddle: false, composite_bow: false }
       },
       tilledTiles: Array.isArray(state.tilledTiles) ? state.tilledTiles.slice(0, 600) : [],
       buildings: (typeof scenes !== 'undefined' && scenes.world) ? scenes.world.buildings : [],

@@ -251,6 +251,19 @@ db.exec(`
     PRIMARY KEY (season_num, clan_id)
   );
 
+  CREATE TABLE IF NOT EXISTS valley_market_lots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bucket INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    qty INTEGER NOT NULL DEFAULT 1,
+    price_gold INTEGER NOT NULL DEFAULT 50,
+    min_furnace_lv INTEGER NOT NULL DEFAULT 1,
+    caravan_key TEXT NOT NULL DEFAULT 'valley',
+    sold_by_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_market_lots_bucket ON valley_market_lots(bucket);
+
   CREATE TABLE IF NOT EXISTS friendships (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     requester_id TEXT NOT NULL,
@@ -924,6 +937,7 @@ function serializePlayerPublic(row) {
     techLevels: safeJsonParse(row.tech_levels_json, { economy: 0, engineering: 0, military: 0 }),
     techResearch: safeJsonParse(row.tech_research_json, {}),
     returnStoneOwned: Boolean(row.return_stone_owned),
+    isAdmin: Boolean(ADMIN_ID && String(row.telegram_id || '') === String(ADMIN_ID)),
     isGuardian: Boolean(guardianClanId && row.clan_id && Number(row.clan_id) === Number(guardianClanId)),
     xp: row.xp,
     level: row.level,
@@ -974,7 +988,7 @@ app.use('/sounds', express.static(path.join(PROJECT_ROOT, 'sounds'), { maxAge: '
 
 const PUBLIC_FILES = new Set([
   'index.html', 'style.css', 'i18n.js', 'i18n_extra.js',
-  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'game.js', 'online.js'
+  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'alchemy_market.js', 'game.js', 'online.js'
 ]);
 app.get('/', (req, res) => res.sendFile(path.join(CLIENT_ROOT, 'index.html')));
 app.get('/:file', (req, res, next) => {
@@ -1216,7 +1230,13 @@ app.post('/api/state/sync', requireAuth, (req, res) => {
 
   const prevRes = safeJsonParse(row.resources_json, {});
   const inRes = body.resources && typeof body.resources === 'object' ? body.resources : {};
-  const trackedKeys = ['gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups'];
+  const trackedKeys = [
+    'gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups', 'depth_relics',
+    'res_quartz_sand', 'mat_glass', 'res_cactus_juice', 'res_frost_crystal', 'res_medicinal_herbs',
+    'res_tree_resin', 'res_plant_fiber', 'res_hide', 'res_berries', 'mat_rope', 'mat_tanned_leather',
+    'food_hearty_stew', 'food_berry_pie', 'item_repair_kit', 'ammo_fire_arrows',
+    'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin'
+  ];
   const cleanRes = {};
   const maxDelta = req.auth.isDev ? 50000 : 8000;
 
@@ -1314,6 +1334,118 @@ app.post('/api/rewards/claim', requireAuth, (req, res) => {
   if (!pending.length) return res.json({ ok: true, claimed: [] });
   db.prepare('UPDATE players SET pending_rewards_json = ? WHERE user_id = ?').run('[]', req.auth.userId);
   res.json({ ok: true, claimed: pending });
+});
+
+// =========================================================================
+// 7B. «РЫНОК ДОЛИНЫ» И «ДОСКА ОБЪЯВЛЕНИЙ» (NPC-ЛОТЫ КАРАВАНЩИКОВ В SQLITE)
+// =========================================================================
+const SERVER_MARKET_CATALOG = [
+  { id: 'wood', basePrice: 3, minFurnaceLv: 1 },
+  { id: 'stone', basePrice: 4, minFurnaceLv: 1 },
+  { id: 'coal', basePrice: 6, minFurnaceLv: 1 },
+  { id: 'iron', basePrice: 10, minFurnaceLv: 1 },
+  { id: 'wheat', basePrice: 4, minFurnaceLv: 1 },
+  { id: 'carrot', basePrice: 5, minFurnaceLv: 1 },
+  { id: 'rawMeat', basePrice: 8, minFurnaceLv: 1 },
+  { id: 'res_berries', basePrice: 5, minFurnaceLv: 1 },
+  { id: 'res_plant_fiber', basePrice: 5, minFurnaceLv: 2 },
+  { id: 'res_hide', basePrice: 12, minFurnaceLv: 2 },
+  { id: 'res_tree_resin', basePrice: 14, minFurnaceLv: 2 },
+  { id: 'res_quartz_sand', basePrice: 12, minFurnaceLv: 2 },
+  { id: 'res_cactus_juice', basePrice: 15, minFurnaceLv: 3 },
+  { id: 'res_medicinal_herbs', basePrice: 16, minFurnaceLv: 3 },
+  { id: 'res_frost_crystal', basePrice: 28, minFurnaceLv: 4 },
+  { id: 'mat_rope', basePrice: 18, minFurnaceLv: 2 },
+  { id: 'mat_glass', basePrice: 26, minFurnaceLv: 3 },
+  { id: 'mat_tanned_leather', basePrice: 34, minFurnaceLv: 3 },
+  { id: 'steel', basePrice: 24, minFurnaceLv: 3 },
+  { id: 'parts', basePrice: 30, minFurnaceLv: 3 },
+  { id: 'food_berry_pie', basePrice: 28, minFurnaceLv: 2 },
+  { id: 'food_hearty_stew', basePrice: 44, minFurnaceLv: 3 },
+  { id: 'item_repair_kit', basePrice: 48, minFurnaceLv: 3 },
+  { id: 'ammo_fire_arrows', basePrice: 36, minFurnaceLv: 4 },
+  { id: 'potion_energy_brew', basePrice: 95, minFurnaceLv: 6 },
+  { id: 'potion_healing_elixir', basePrice: 110, minFurnaceLv: 6 },
+  { id: 'potion_frost_shield', basePrice: 120, minFurnaceLv: 7 },
+  { id: 'potion_stone_skin', basePrice: 135, minFurnaceLv: 7 }
+];
+
+const CARAVAN_LOT_POOL = [
+  { itemId: 'res_quartz_sand', qty: 6, price: 62, minFurnaceLv: 2, caravanKey: 'desert' },
+  { itemId: 'res_cactus_juice', qty: 4, price: 54, minFurnaceLv: 3, caravanKey: 'desert' },
+  { itemId: 'res_medicinal_herbs', qty: 5, price: 72, minFurnaceLv: 3, caravanKey: 'jungle' },
+  { itemId: 'res_tree_resin', qty: 5, price: 64, minFurnaceLv: 2, caravanKey: 'jungle' },
+  { itemId: 'res_frost_crystal', qty: 3, price: 78, minFurnaceLv: 4, caravanKey: 'winter' },
+  { itemId: 'mat_glass', qty: 3, price: 74, minFurnaceLv: 3, caravanKey: 'desert' },
+  { itemId: 'mat_tanned_leather', qty: 3, price: 96, minFurnaceLv: 3, caravanKey: 'winter' },
+  { itemId: 'item_repair_kit', qty: 2, price: 88, minFurnaceLv: 3, caravanKey: 'valley' },
+  { itemId: 'potion_energy_brew', qty: 1, price: 92, minFurnaceLv: 6, caravanKey: 'alchemist' },
+  { itemId: 'potion_healing_elixir', qty: 1, price: 108, minFurnaceLv: 6, caravanKey: 'alchemist' },
+  { itemId: 'potion_frost_shield', qty: 1, price: 118, minFurnaceLv: 7, caravanKey: 'winter' },
+  { itemId: 'potion_stone_skin', qty: 1, price: 132, minFurnaceLv: 7, caravanKey: 'alchemist' }
+];
+
+function getOrSeedCaravanLots(bucket) {
+  let rows = db.prepare('SELECT * FROM valley_market_lots WHERE bucket = ? ORDER BY id ASC').all(bucket);
+  if (rows.length === 0) {
+    db.prepare('DELETE FROM valley_market_lots WHERE bucket < ?').run(bucket - 2);
+    const now = Date.now();
+    const startIdx = bucket % CARAVAN_LOT_POOL.length;
+    const ins = db.prepare('INSERT INTO valley_market_lots (bucket, item_id, qty, price_gold, min_furnace_lv, caravan_key, sold_by_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    for (let i = 0; i < 6; i++) {
+      const spec = CARAVAN_LOT_POOL[(startIdx + i * 2) % CARAVAN_LOT_POOL.length];
+      ins.run(bucket, spec.itemId, spec.qty, spec.price, spec.minFurnaceLv, spec.caravanKey, '[]', now);
+    }
+    rows = db.prepare('SELECT * FROM valley_market_lots WHERE bucket = ? ORDER BY id ASC').all(bucket);
+  }
+  return rows;
+}
+
+app.get('/api/market/state', requireAuth, (req, res) => {
+  const bucket = Math.floor(Date.now() / (30 * 60 * 1000));
+  const prices = {};
+  SERVER_MARKET_CATALOG.forEach((item, idx) => {
+    const seed = Math.abs(Math.sin((bucket + 1) * 12.9898 + (idx + 1) * 78.233) * 43758.5453);
+    const frac = seed - Math.floor(seed);
+    const mult = Number((0.50 + frac * 1.50).toFixed(2));
+    prices[item.id] = {
+      mult,
+      buyPrice: Math.max(1, Math.round(item.basePrice * mult)),
+      sellPrice: Math.max(1, Math.round(item.basePrice * mult * 0.70))
+    };
+  });
+  const rows = getOrSeedCaravanLots(bucket);
+  const lots = rows.map(r => {
+    const buyers = safeJsonParse(r.sold_by_json, []);
+    return {
+      id: r.id,
+      itemId: r.item_id,
+      qty: r.qty,
+      priceGold: r.price_gold,
+      minFurnaceLv: r.min_furnace_lv,
+      caravanKey: r.caravan_key,
+      sold: buyers.includes(req.auth.userId)
+    };
+  });
+  res.json({ ok: true, bucket, nextRefreshAt: (bucket + 1) * 30 * 60 * 1000, prices, lots });
+});
+
+app.post('/api/market/buy-lot', requireAuth, (req, res) => {
+  const lotId = Number(req.body?.lotId || 0);
+  const clientFLv = Number(req.body?.furnaceLv || req.playerRow.furnace_lv || 1);
+  const lot = db.prepare('SELECT * FROM valley_market_lots WHERE id = ?').get(lotId);
+  if (!lot) return res.status(404).json({ ok: false, error: 'Lot not found' });
+  const isAdmin = Boolean(ADMIN_ID && String(req.playerRow.telegram_id || '') === String(ADMIN_ID));
+  if (!isAdmin && Math.max(clientFLv, Number(req.playerRow.furnace_lv || 1)) < Number(lot.min_furnace_lv || 1)) {
+    return res.status(400).json({ ok: false, error: 'Furnace level too low' });
+  }
+  const buyers = safeJsonParse(lot.sold_by_json, []);
+  if (buyers.includes(req.auth.userId)) {
+    return res.status(400).json({ ok: false, error: 'Already bought' });
+  }
+  buyers.push(req.auth.userId);
+  db.prepare('UPDATE valley_market_lots SET sold_by_json = ? WHERE id = ?').run(JSON.stringify(buyers), lot.id);
+  res.json({ ok: true, lotId: lot.id, itemId: lot.item_id, qty: lot.qty });
 });
 
 // =========================================================================

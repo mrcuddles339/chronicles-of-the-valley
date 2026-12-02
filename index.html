@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@500;700;900&family=Noto+Sans+Devanagari:wght@500;700;900&family=Vazirmatn:wght@500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 
@@ -166,6 +166,7 @@
       <span class="ltr-num" id="mineDrillEnergyText" style="font-size:11px; font-weight:900; color:#fde047;">100/100</span>
     </div>
     <button class="sap-btn" id="btnDrillRefill" onclick="EndgameSystem.refillDrillEnergy()" data-i18n="mine.refill_btn">⚡ +50 (1/день)</button>
+    <button class="sap-btn" id="btnDrillCoolCrystal" onclick="coolDrillWithFrostCrystal()" data-i18n="mine.cool_crystal_btn">❄️ +25⚡ (Кристалл)</button>
   </div>
 
   <!-- ПАНЕЛЬ РЮКЗАКА (НАСТРОЙКА 7 ЯЧЕЕК БЫСТРОГО ДОСТУПА) -->
@@ -633,6 +634,28 @@
     <div id="rulesPanelBody"></div>
   </div>
 
+  <!-- ПАНЕЛЬ АЛХИМИЧЕСКОЙ ЛАБОРАТОРИИ (ЗЕЛЬЕВАРЕНИЕ С ПЕЧИ УР.7+) -->
+  <div class="overlay-panel" id="alchemyPanel">
+    <div class="panel-header">
+      <span data-i18n="alchemy.panel_title">🧪 Алхимическая лаборатория — Зельеварение</span>
+      <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+    <div id="alchemyPanelBody"></div>
+  </div>
+
+  <!-- ПАНЕЛЬ «РЫНОК ДОЛИНЫ» И «ДОСКА ОБЪЯВЛЕНИЙ» (КАРАВАНЩИКИ) -->
+  <div class="overlay-panel" id="marketPanel">
+    <div class="panel-header">
+      <span data-i18n="market.panel_title">⚖️ Рынок Долины и Доска объявлений</span>
+      <button class="close-btn" onclick="togglePanel(null)">✕</button>
+    </div>
+    <div class="sub-tabs">
+      <button class="sub-tab active" id="marketTab-market" onclick="ValleyMarket.switchTab('market')" data-i18n="market.tab_market">📊 Рынок Долины</button>
+      <button class="sub-tab" id="marketTab-board" onclick="ValleyMarket.switchTab('board')" data-i18n="market.tab_board">📋 Доска объявлений</button>
+    </div>
+    <div id="marketPanelBody"></div>
+  </div>
+
   <!-- ДИАЛОГИ С NPC -->
   <div class="dialog-modal" id="dialogModal">
     <div class="dlg-name" id="dlgName">NPC</div>
@@ -640,14 +663,15 @@
     <div class="dlg-btns" id="dlgBtns"></div>
   </div>
 
-  <script src="i18n.js?v=15"></script>
-  <script src="i18n_extra.js?v=15"></script>
-  <script src="config.js?v=15"></script>
-  <script src="sound_manager.js?v=15"></script>
-  <script src="world.js?v=15"></script>
-  <script src="endgame.js?v=15"></script>
-  <script src="social_coop.js?v=15"></script>
-  <script src="game.js?v=15"></script>
-  <script src="online.js?v=15"></script>
+  <script src="i18n.js?v=16"></script>
+  <script src="i18n_extra.js?v=16"></script>
+  <script src="config.js?v=16"></script>
+  <script src="sound_manager.js?v=16"></script>
+  <script src="world.js?v=16"></script>
+  <script src="endgame.js?v=16"></script>
+  <script src="social_coop.js?v=16"></script>
+  <script src="alchemy_market.js?v=16"></script>
+  <script src="game.js?v=16"></script>
+  <script src="online.js?v=16"></script>
 </body>
 </html>

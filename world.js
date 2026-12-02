@@ -454,21 +454,30 @@ function generateWorldScene(explicitSeed = null) {
 
     let type = 'oak', tool = 'axe', hp = 5, isYoung = false;
     const roll = rng();
-    // На поверхности карты — ТОЛЬКО деревья, кусты и обычные камни; все руды строго в Шахте!
+    const isNearWater = (
+      (w.ground[ty - 1]?.[tx] === 2) || (w.ground[ty + 1]?.[tx] === 2) ||
+      (w.ground[ty]?.[tx - 1] === 2) || (w.ground[ty]?.[tx + 1] === 2) ||
+      (w.ground[ty - 2]?.[tx] === 2) || (w.ground[ty + 2]?.[tx] === 2)
+    );
+    // На поверхности карты — деревья, кусты, целебные травы, морозные кристаллы в Зиме, кактусы в Пустыне и камни; руды в Шахте!
     if (g === 4) {
-      if (roll < 0.72) { type = 'snow_pine'; isYoung = roll < 0.16; }
+      if (roll < 0.62) { type = 'snow_pine'; isYoung = roll < 0.14; }
+      else if (roll < 0.80) { type = 'frost_crystal_node'; tool = 'pickaxe'; hp = 5; }
       else { type = 'rock'; tool = 'pickaxe'; hp = 5; }
     } else if (g === 5) {
       if (roll < 0.62) { type = 'cactus'; hp = 3; }
       else { type = 'rock'; tool = 'pickaxe'; hp = 5; }
     } else if (g === 6) {
-      if (roll < 0.72) { type = 'jungle_tree'; isYoung = roll < 0.15; }
-      else if (roll < 0.86) { type = 'berry_bush'; hp = 2; }
+      if (roll < 0.58) { type = 'jungle_tree'; isYoung = roll < 0.13; }
+      else if (roll < 0.78) { type = 'herb_patch'; tool = 'axe'; hp = 2; }
+      else if (roll < 0.89) { type = 'berry_bush'; hp = 2; }
       else { type = 'rock'; tool = 'pickaxe'; hp = 5; }
     } else {
-      if (roll < 0.38) { type = 'oak'; isYoung = roll < 0.08; }
-      else if (roll < 0.64) { type = 'pine'; isYoung = roll < 0.44; }
-      else if (roll < 0.76) { type = 'berry_bush'; hp = 2; }
+      if (isNearWater && roll < 0.42) { type = 'herb_patch'; tool = 'axe'; hp = 2; }
+      else if (roll < 0.34) { type = 'oak'; isYoung = roll < 0.08; }
+      else if (roll < 0.58) { type = 'pine'; isYoung = roll < 0.40; }
+      else if (roll < 0.72) { type = 'berry_bush'; hp = 2; }
+      else if (roll < 0.80) { type = 'bush'; hp = 2; }
       else { type = 'rock'; tool = 'pickaxe'; hp = 5; }
     }
     w.resources.push({ uid: `res_${i}`, type, tool, tx, ty, hp, maxHp: hp, isYoung, growTimer: 0 });
@@ -662,15 +671,15 @@ function generateMineFloor(floorKey, levelNum, explicitSeed = null) {
     }
   }
 
-  // 5-уровневая таблица руд Шахты:
-  // Эт.1: Камень + Уголь | Эт.2: Железо + Золото + Камень | Эт.3: Алмазы + Мифрил + Обсидиан + Камень
-  // Эт.4: Рубины + Мифрил + Камень | Эт.5: Реликвии глубин (depth_relic_node) + Рубины + Камень
+  // 5-уровневая таблица руд Шахты (с 3-го этажа и ниже — также Морозные кристаллы!):
+  // Эт.1: Камень + Уголь | Эт.2: Железо + Золото + Камень | Эт.3: Алмазы + Мифрил + Обсидиан + Морозные кристаллы
+  // Эт.4: Рубины + Мифрил + Морозные кристаллы | Эт.5: Реликвии глубин + Рубины + Морозные кристаллы
   let pool;
   if (levelNum === 1) pool = ['rock', 'rock', 'mine_rock_pile', 'coal_rock', 'coal_rock', 'coal_rock'];
   else if (levelNum === 2) pool = ['rock', 'mine_rock_pile', 'iron_rock', 'iron_rock', 'gold_rock', 'gold_rock'];
-  else if (levelNum === 3) pool = ['rock', 'diamond_rock', 'diamond_rock', 'mithril_rock', 'obsidian_rock', 'mine_crystal_vein'];
-  else if (levelNum === 4) pool = ['rock', 'ruby_rock', 'ruby_rock', 'mithril_rock', 'mithril_rock', 'mine_crystal_vein'];
-  else pool = ['rock', 'ruby_rock', 'ruby_rock', 'depth_relic_node', 'depth_relic_node', 'mine_crystal_vein'];
+  else if (levelNum === 3) pool = ['rock', 'diamond_rock', 'diamond_rock', 'mithril_rock', 'obsidian_rock', 'mine_crystal_vein', 'frost_crystal_node'];
+  else if (levelNum === 4) pool = ['rock', 'ruby_rock', 'ruby_rock', 'mithril_rock', 'mithril_rock', 'mine_crystal_vein', 'frost_crystal_node'];
+  else pool = ['rock', 'ruby_rock', 'ruby_rock', 'depth_relic_node', 'depth_relic_node', 'mine_crystal_vein', 'frost_crystal_node'];
 
   const isNearMineBuilding = (tx, ty) =>
     m.buildings.some(b => tx >= b.tx - 1 && tx <= b.tx + b.w && ty >= b.ty - 1 && ty <= b.ty + b.h);
@@ -769,6 +778,12 @@ function buildInteriorRoom(bType) {
       state.chestStorage['chest_jungle_temple'] = { ruby: 5, diamond: 4, obsidian: 6, gold: 150 };
     }
     r.npcs.push({ id: 'temple_keeper', name: 'Страж Храма', role: 'Древний Храм', sprite: 'jungle_warrior_boss', x: 5.5 * TILE_W, y: 4.8 * TILE_H });
+  } else if (bType === 'alchemy_lab') {
+    // Интерактивные станции внутри «Алхимической лаборатории» (совпадают с фоном alchemy_lab_interior.png!)
+    r.buildings.push(
+      { uid: 'alchemy_cauldron_station', type: 'alchemy_station', hiddenSprite: true, tx: 1.5, ty: 4.9, w: 2.0, h: 2.3, label: '🧪 Алхимический котёл' },
+      { uid: 'alchemy_table_station', type: 'alchemy_station', hiddenSprite: true, tx: 4.0, ty: 5.9, w: 2.6, h: 2.0, label: '⚗️ Алхимический стол' }
+    );
   }
 }
 
@@ -807,10 +822,24 @@ function isPointBlocked(wx, wy, radius = 12, isJumping = false, isBoat = false) 
     // Корректные коллизии стен и мебели внутри интерьеров (с проходом к выходу внизу по центру!)
     const wallLeft = TILE_W * 1.45;
     const wallRight = (cur.w - 1.45) * TILE_W;
-    const wallTop = TILE_H * 2.15;
+    const wallTop = state.interiorType === 'alchemy_lab' ? TILE_H * 3.05 : TILE_H * 2.15;
     const inExitCorridor = wx >= 6.4 * TILE_W && wx <= 9.6 * TILE_W;
     const wallBottom = inExitCorridor ? (cur.h - 0.65) * TILE_H : (cur.h - 1.35) * TILE_H;
     if (wx < wallLeft || wx > wallRight || wy < wallTop || wy > wallBottom) return true;
+    // Специальные коллизии перегонных аппаратов, прилавка и стеллажей в Алхимической лаборатории
+    if (state.interiorType === 'alchemy_lab') {
+      const labBoxes = [
+        [1.4, 2.0, 5.5, 3.6],   // Верхний левый перегонный аппарат
+        [10.7, 2.0, 14.6, 5.3], // Правая стойка алхимика
+        [10.8, 6.5, 14.6, 10.3],// Нижние правые стеллажи с зельями
+        [1.4, 7.8, 3.4, 10.4]   // Бочки и дрова в левом нижнем углу
+      ];
+      for (const [x1, y1, x2, y2] of labBoxes) {
+        if (wx + radius > x1 * TILE_W && wx - radius < x2 * TILE_W && wy + radius > y1 * TILE_H && wy - radius < y2 * TILE_H) {
+          return true;
+        }
+      }
+    }
     for (const b of cur.buildings) {
       const bx1 = b.tx * TILE_W + 4, by1 = b.ty * TILE_H + 6;
       const bx2 = (b.tx + b.w) * TILE_W - 4, by2 = (b.ty + b.h) * TILE_H - 4;
