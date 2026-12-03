@@ -69,6 +69,13 @@ const SocialCoop = {
         cur.anim = p.anim || 'idle';
         cur.tool = p.tool || 'axe';
         cur.scene = p.scene || 'world';
+        cur.equippedArmor = p.equippedArmor || 'none';
+        cur.equippedHelmet = p.equippedHelmet || 'none';
+        cur.equippedHorseArmor = p.equippedHorseArmor || 'none';
+        cur.activeHorseSkin = p.activeHorseSkin || 'default';
+        cur.isMounted = Boolean(p.isMounted);
+        cur.activeMount = p.activeMount || null;
+        cur.hasSaddle = Boolean(p.hasSaddle);
         cur.lastAt = Date.now();
       }
     });
@@ -465,7 +472,14 @@ const SocialCoop = {
         facingLeft: Boolean(player.facingLeft),
         anim,
         tool,
-        scene: state.scene || 'world'
+        scene: state.scene || 'world',
+        equippedArmor: state.equippedArmor || 'none',
+        equippedHelmet: state.equippedHelmet || 'none',
+        equippedHorseArmor: state.equippedHorseArmor || 'none',
+        activeHorseSkin: state.activeHorseSkin || 'default',
+        isMounted: Boolean(state.isMounted),
+        activeMount: state.activeMount || null,
+        hasSaddle: Boolean(state.upgrades?.horse_saddle)
       });
     }
   },
@@ -478,7 +492,27 @@ const SocialCoop = {
       p.x += (p.tx - p.x) * 0.25;
       p.y += (p.ty - p.y) * 0.25;
       const bob = p.anim === 'run' ? -Math.abs(Math.sin(performance.now() * 0.012)) * 4 : (p.anim === 'jump' ? -14 : 0);
-      if (typeof drawSpriteAnchored === 'function') {
+      let tagY = p.y - 52 + bob;
+      if (typeof PaperDollRenderer !== 'undefined') {
+        const res = PaperDollRenderer.drawLayeredEntity(ctx, {
+          x: p.x,
+          baseY: p.y + bob,
+          z: 0,
+          kScale: 1,
+          flip: Boolean(p.facingLeft),
+          isMounted: Boolean(p.isMounted),
+          activeMount: p.activeMount || 'horse_fast',
+          horseSkin: p.activeHorseSkin || 'default',
+          hasSaddle: Boolean(p.hasSaddle),
+          horseArmor: p.equippedHorseArmor || 'none',
+          armor: p.equippedArmor || 'none',
+          helmet: p.equippedHelmet || 'none',
+          handToolId: p.tool || null,
+          swingTimer: p.anim === 'hit' ? 6 : 0
+        });
+        if (typeof res === 'number') tagY = res;
+        else if (res && typeof res.nameY === 'number') tagY = res.nameY;
+      } else if (typeof drawSpriteAnchored === 'function') {
         drawSpriteAnchored('main_character', p.x, p.y + 6 + bob, 50, p.facingLeft);
       }
       if (p.anim === 'hit') {
@@ -491,7 +525,7 @@ const SocialCoop = {
         ctx.restore();
       }
       if (typeof drawNeatTag === 'function') {
-        drawNeatTag(p.x, p.y - 52 + bob, `🤝 ${p.name || 'Friend'}`, '', '#67e8f9');
+        drawNeatTag(p.x, tagY, `🤝 ${p.name || 'Friend'}`, '', '#67e8f9');
       }
     }
   },

@@ -669,12 +669,95 @@ const SPRITE_PATHS = {
   stone_spark_particle: 'assets/stone_spark_particle.png',
   horse_dust_particle: 'assets/horse_dust_particle.png',
   tool_watering_can: 'assets/tool_watering_can.png',
-  wet_soil_overlay: 'assets/wet_soil_overlay.png'
+  wet_soil_overlay: 'assets/wet_soil_overlay.png',
+
+  // === V18: МОНЕТЫ ДОЛИНЫ, ЧЕКАНКА, ЛАРЕЦ, PAPER DOLL И ПОЛНАЯ КАРТА ПОВРЕЖДЁННЫХ ЗДАНИЙ ===
+  mat_gold_ingot: 'assets/mat_gold_ingot.png',
+  res_gold_ore: 'assets/gold_ore.png',
+  building_coin_press: 'assets/building_coin_press.png',
+  building_coin_press_damaged: 'assets/building_coin_press_damaged.png',
+  currency_valley_coin: 'assets/currency_valley_coin.png',
+  item_collectors_chest: 'assets/item_collectors_chest.png',
+  item_coin_pouch: 'assets/item_coin_pouch.png',
+  horse_skin_black: 'assets/horse_skin_black.png',
+  horse_skin_white: 'assets/horse_skin_white.png',
+  decor_fountain: 'assets/decor_fountain.png',
+  decor_statue: 'assets/decor_statue.png',
+  seed_golden_apple: 'assets/seed_golden_apple.png',
+  equip_armor_leather: 'assets/equip_armor_leather.png',
+  equip_armor_iron: 'assets/equip_armor_iron.png',
+  equip_armor_mithril: 'assets/equip_armor_mithril.png',
+  equip_helmet_leather: 'assets/equip_helmet_leather.png',
+  equip_helmet_iron: 'assets/equip_helmet_iron.png',
+  equip_helmet_mithril: 'assets/equip_helmet_mithril.png',
+  equip_horse_saddle: 'assets/equip_horse_saddle.png',
+  equip_horse_armor_iron: 'assets/equip_horse_armor_iron.png',
+  equip_horse_armor_mithril: 'assets/equip_horse_armor_mithril.png',
+  furnace_tempered_aura_damaged: 'assets/furnace_tempered_aura_damaged.png',
+
+  // Все 50 текстур повреждённых зданий (*_damaged.png)
+  auto_drill_rig_damaged: 'assets/auto_drill_rig_damaged.png',
+  barracks_lv1_damaged: 'assets/barracks_lv1_damaged.png',
+  barracks_lv2_damaged: 'assets/barracks_lv2_damaged.png',
+  barracks_lv3_damaged: 'assets/barracks_lv3_damaged.png',
+  base_mine_lv1_damaged: 'assets/base_mine_lv1_damaged.png',
+  base_mine_lv2_damaged: 'assets/base_mine_lv2_damaged.png',
+  base_mine_lv3_damaged: 'assets/base_mine_lv3_damaged.png',
+  base_shop_lv1_damaged: 'assets/base_shop_lv1_damaged.png',
+  base_shop_lv2_damaged: 'assets/base_shop_lv2_damaged.png',
+  base_shop_lv3_damaged: 'assets/base_shop_lv3_damaged.png',
+  bulletin_board_damaged: 'assets/bulletin_board_damaged.png',
+  characters_hut_damaged: 'assets/characters_hut_damaged.png',
+  clan_castle_damaged: 'assets/clan_castle_damaged.png',
+  farmers_hut_damaged: 'assets/farmers_hut_damaged.png',
+  foresters_hut_damaged: 'assets/foresters_hut_damaged.png',
+  forge_damaged: 'assets/forge_damaged.png',
+  furnace_lv1_damaged: 'assets/furnace_lv1_damaged.png',
+  furnace_lv2_damaged: 'assets/furnace_lv2_damaged.png',
+  furnace_lv3_damaged: 'assets/furnace_lv3_damaged.png',
+  furnace_lv4_damaged: 'assets/furnace_lv4_damaged.png',
+  furnace_lv5_damaged: 'assets/furnace_lv5_damaged.png',
+  furnace_lv6_damaged: 'assets/furnace_lv6_damaged.png',
+  furnace_lv7_damaged: 'assets/furnace_lv7_damaged.png',
+  furnace_lv8_damaged: 'assets/furnace_lv8_damaged.png',
+  furnace_lv9_damaged: 'assets/furnace_lv9_damaged.png',
+  furnace_lv10_damaged: 'assets/furnace_lv10_damaged.png',
+  furnace_lvl_1_damaged: 'assets/furnace_lv1_damaged.png',
+  furnace_lvl_2_damaged: 'assets/furnace_lv2_damaged.png',
+  furnace_lvl_3_damaged: 'assets/furnace_lv3_damaged.png',
+  furnace_lvl_4_damaged: 'assets/furnace_lv4_damaged.png',
+  furnace_lvl_5_damaged: 'assets/furnace_lv5_damaged.png',
+  furnace_lvl_6_damaged: 'assets/furnace_lv6_damaged.png',
+  furnace_lvl_7_damaged: 'assets/furnace_lv7_damaged.png',
+  furnace_lvl_8_damaged: 'assets/furnace_lv8_damaged.png',
+  furnace_lvl_9_damaged: 'assets/furnace_lv9_damaged.png',
+  furnace_lvl_10_damaged: 'assets/furnace_lv10_damaged.png',
+  hangar_lv1_damaged: 'assets/hangar_lv1_damaged.png',
+  hangar_lv2_damaged: 'assets/hangar_lv2_damaged.png',
+  hangar_lv3_damaged: 'assets/hangar_lv3_damaged.png',
+  hospital_damaged: 'assets/hospital_damaged.png',
+  loot_storage_damaged: 'assets/loot_storage_damaged.png',
+  shop_damaged: 'assets/shop_damaged.png',
+  stable_damaged: 'assets/stable_damaged.png',
+  tech_archive_building_damaged: 'assets/tech_archive_building_damaged.png',
+  tower_damaged: 'assets/tower_damaged.png',
+  trap_minefield_damaged: 'assets/trap_minefield_damaged.png',
+  trap_spikes_damaged: 'assets/trap_spikes_damaged.png',
+  trap_turret_lv1_damaged: 'assets/trap_turret_lv1_damaged.png',
+  trap_turret_lv2_damaged: 'assets/trap_turret_lv2_damaged.png',
+  trap_turret_lv3_damaged: 'assets/trap_turret_lv3_damaged.png',
+  warehouse_lv1_damaged: 'assets/warehouse_lv1_damaged.png',
+  warehouse_lv2_damaged: 'assets/warehouse_lv2_damaged.png',
+  warehouse_lv3_damaged: 'assets/warehouse_lv3_damaged.png',
+  water_mill_damaged: 'assets/water_mill_damaged.png',
+  workshop_lv1_damaged: 'assets/workshop_lv1_damaged.png',
+  workshop_lv2_damaged: 'assets/workshop_lv2_damaged.png',
+  workshop_lv3_damaged: 'assets/workshop_lv3_damaged.png'
 };
 
 // Все эндгейм-текстуры и Печь ур. 1–10 уже добавлены в assets/ (фолбэк пуст, грузим напрямую)
 const FUTURE_SPRITE_FALLBACKS = {};
-const ASSET_CACHE_VER = '17';
+const ASSET_CACHE_VER = '18';
 
 function resolveSpriteKey(rawName) {
   const aliased = ICON_ALIASES[rawName] || rawName;
@@ -781,10 +864,19 @@ const ICON_ALIASES = {
   potion_healing_elixir: 'potion_healing_elixir',
   potion_frost_shield: 'potion_frost_shield',
   potion_stone_skin: 'potion_stone_skin',
-  alchemy_lab: 'building_alchemy_lab'
+  alchemy_lab: 'building_alchemy_lab',
+  // V18: Монеты Долины, золото, пресс, декор, Paper Doll
+  valley_coins: 'currency_valley_coin',
+  res_gold_ore: 'gold_ore',
+  mat_gold_ingot: 'mat_gold_ingot',
+  coin_press: 'building_coin_press',
+  seed_golden_apple: 'seed_golden_apple',
+  decor_fountain: 'decor_fountain',
+  decor_statue: 'decor_statue'
 };
 
 const RESOURCE_NAMES = {
+  valley_coins: 'Монеты Долины', res_gold_ore: 'Золотая руда', mat_gold_ingot: 'Золотой слиток', seed_golden_apple: 'Семена золотого яблока',
   wood: 'Дерево', stone: 'Камень', coal: 'Уголь', iron: 'Руда', steel: 'Сталь',
   parts: 'Детали', provisions: 'Провизия', speedups: 'Ускорители', blueprints: 'Чертежи', gold: 'Золото',
   energy_crystals: 'Кристаллы энергии', valley_blueprints: 'Чертежи Долины', depth_relics: 'Реликвии глубин',
@@ -1294,7 +1386,12 @@ const STORABLE_KEYS = [
   { key: 'potion_energy_brew', name: 'Энергетический эликсир', ico: 'potion_energy_brew', potion: true },
   { key: 'potion_healing_elixir', name: 'Большое зелье исцеления', ico: 'potion_healing_elixir', potion: true },
   { key: 'potion_frost_shield', name: 'Зелье морозостойкости', ico: 'potion_frost_shield', potion: true },
-  { key: 'potion_stone_skin', name: 'Зелье каменной кожи', ico: 'potion_stone_skin', potion: true }
+  { key: 'potion_stone_skin', name: 'Зелье каменной кожи', ico: 'potion_stone_skin', potion: true },
+  // V18: Золотая руда, Золотой слиток, Семена золотого яблока, Монеты Долины
+  { key: 'valley_coins', name: 'Монеты Долины', ico: 'currency_valley_coin', noHotbar: true },
+  { key: 'res_gold_ore', name: 'Золотая руда', ico: 'res_gold_ore', noHotbar: true },
+  { key: 'mat_gold_ingot', name: 'Золотой слиток', ico: 'mat_gold_ingot', noHotbar: true },
+  { key: 'seed_golden_apple', name: 'Семена золотого яблока', ico: 'seed_golden_apple' }
 ];
 
 const SAPLING_OPTIONS = [
@@ -1311,6 +1408,7 @@ const SAPLING_OPTIONS = [
 
 const ARMOR_SPECS = {
   none: { name: 'Без брони', reduction: 0, icon: '' },
+  leather: { name: 'Кожаная броня (-15% урона)', reduction: 0.15, icon: 'equip_armor_leather' },
   iron: { name: 'Железная броня (-25% урона)', reduction: 0.25, icon: 'iron_armor_inventory' },
   obsidian: { name: 'Обсидиановая броня (-45% урона)', reduction: 0.45, icon: 'obsidian_armor_inventory' },
   mithril: { name: 'Мифриловая броня (-65% урона)', reduction: 0.65, icon: 'mithril_armor_inventory' }
@@ -1348,7 +1446,7 @@ const BUILDINGS_CATALOG = {
   base_mine: {
     id: 'base_mine', name: 'Шахта Базы', sprite: 'base_mine_lv1',
     sprites: ['base_mine_lv1', 'base_mine_lv2', 'base_mine_lv3'],
-    w: 3, h: 2, survivalBase: true, hiddenInBuild: true, maxLevel: 3, minFurnaceLv: 1,
+    w: 3, h: 2, survivalBase: true, hiddenInBuild: true, uniqueLimit: 1, maxLevel: 3, minFurnaceLv: 1,
     slotKinds: ['economy', 'heavy'],
     buildTimesSec: [60, 900, 5400],
     costsByLevel: [
@@ -1530,6 +1628,27 @@ const BUILDINGS_CATALOG = {
     cost: { stone: 40, wood: 30, mat_glass: 10, iron: 8, res_frost_crystal: 5 },
     desc: 'Лаборатория зельеварения (открывается строго с Печи Ур.7): варка эликсиров энергии, исцеления, морозостойкости и каменной кожи.'
   },
+  coin_press: {
+    id: 'coin_press', name: 'Монетный пресс', sprite: 'building_coin_press',
+    sprites: ['building_coin_press', 'building_coin_press', 'building_coin_press'],
+    damagedSprite: 'building_coin_press_damaged',
+    w: 3, h: 3, survivalBase: true, hasInterior: false, hiddenInBuild: false, uniqueLimit: 1, maxLevel: 10, minFurnaceLv: 4,
+    slotKinds: ['economy', 'heavy'],
+    cost: { stone: 35, iron: 20, steel: 10, coal: 25 },
+    desc: 'Чеканка «Монет Долины» из золотых слитков и угля (открывается с Печи Ур.4, до 4 партий в день по 50 монет).'
+  },
+  decor_fountain: {
+    id: 'decor_fountain', name: 'Каменный фонтан', sprite: 'decor_fountain',
+    w: 2, h: 2, hiddenInBuild: false, uniqueLimit: 3, minFurnaceLv: 1, requiresUnlock: 'decor_fountain',
+    cost: { stone: 12 },
+    desc: 'Элитный декор из Ларца коллекционера: украшает площадь вашей Долины.'
+  },
+  decor_statue: {
+    id: 'decor_statue', name: 'Статуя Первопроходца', sprite: 'decor_statue',
+    w: 2, h: 2, hiddenInBuild: false, uniqueLimit: 3, minFurnaceLv: 1, requiresUnlock: 'decor_statue',
+    cost: { stone: 15 },
+    desc: 'Престижная статуя из Ларца коллекционера: символ могущества Правителя Долины.'
+  },
   blacksmith: { id: 'blacksmith', name: 'Оружейная Кузница', sprite: 'forge', w: 3, h: 3, hasInterior: true, cost: { wood: 14, stone: 16, iron: 6 }, desc: 'Кузница мастера Брута для ковки снаряжения.' },
   tavern: { id: 'tavern', name: 'Гранд-Таверна', sprite: 'tavern', w: 3, h: 3, hasInterior: true, cost: { wood: 22, stone: 12, gold: 40 }, desc: 'Место отдыха путников и героев долины.' },
   forester_hut: { id: 'forester_hut', name: 'Дом Лесника', sprite: 'foresters_hut', w: 3, h: 3, hasInterior: true, cost: { wood: 16, stone: 6 }, desc: 'Избушка охотника и лесника.' },
@@ -1698,9 +1817,15 @@ const CRAFT_RECIPES = [
   { id: 'c_iron_tools', cat: 'tools', name: 'Железный Инструмент (Ур.2)', icon: 'axe_inventory', desc: 'Усиливает Топор, Кирку и Меч до уровня 2', cost: { wood: 8, iron: 10 }, upgrade: { key: 'allTools', val: 2 } },
   { id: 'c_obs_tools', cat: 'tools', name: 'Обсидиановый Набор (Ур.3)', icon: 'diamond_obsidian_pickaxe', desc: 'Усиливает Топор, Кирку и Меч до уровня 3', cost: { iron: 8, obsidian: 10 }, upgrade: { key: 'allTools', val: 3 } },
   { id: 'c_mith_tools', cat: 'tools', name: 'Мифриловый Набор (Ур.4)', icon: 'chieftains_mithril_blade', desc: 'Максимальная мощь Топора, Кирки и Меча (Ур.4)', cost: { diamond: 6, mithril: 10 }, upgrade: { key: 'allTools', val: 4 } },
+  { id: 'c_armor_leather', cat: 'tools', name: 'Кожаная Броня', icon: 'equip_armor_leather', desc: 'Лёгкая броня (-15% урона), отображается на персонаже', cost: { mat_tanned_leather: 4, mat_rope: 2 }, armorUnlock: 'leather' },
   { id: 'c_armor_iron', cat: 'tools', name: 'Железная Броня', icon: 'iron_armor_inventory', desc: 'Снижает входящий урон на 25%', cost: { iron: 14, coal: 6 }, armorUnlock: 'iron' },
   { id: 'c_armor_obs', cat: 'tools', name: 'Обсидиановая Броня', icon: 'obsidian_armor_inventory', desc: 'Снижает входящий урон на 45%', cost: { obsidian: 12, iron: 8 }, armorUnlock: 'obsidian' },
   { id: 'c_armor_mith', cat: 'tools', name: 'Мифриловая Броня', icon: 'mithril_armor_inventory', desc: 'Снижает входящий урон на 65%', cost: { mithril: 12, ruby: 6 }, armorUnlock: 'mithril' },
+  { id: 'c_helmet_leather', cat: 'tools', name: 'Кожаный Шлем', icon: 'equip_helmet_leather', desc: 'Лёгкий шлем для защиты головы (отображается на персонаже)', cost: { mat_tanned_leather: 3, mat_rope: 1 }, helmetUnlock: 'leather' },
+  { id: 'c_helmet_iron', cat: 'tools', name: 'Железный Шлем', icon: 'equip_helmet_iron', desc: 'Прочный шлем рыцаря (+10% защиты, виден на герое)', cost: { iron: 10, coal: 4 }, helmetUnlock: 'iron' },
+  { id: 'c_helmet_mithril', cat: 'tools', name: 'Мифриловый Шлем', icon: 'equip_helmet_mithril', desc: 'Королевский шлем (+20% защиты, виден на герое)', cost: { mithril: 8, ruby: 3 }, helmetUnlock: 'mithril' },
+  { id: 'c_horse_armor_iron', cat: 'tools', name: 'Железная Броня Коня', icon: 'equip_horse_armor_iron', desc: 'Визуальная броня скакуна + защита всадника на коне', cost: { iron: 14, mat_tanned_leather: 3 }, horseArmorUnlock: 'iron' },
+  { id: 'c_horse_armor_mithril', cat: 'tools', name: 'Мифриловая Броня Коня', icon: 'equip_horse_armor_mithril', desc: 'Легендарная броня коня + усиленный таран', cost: { mithril: 10, steel: 8 }, horseArmorUnlock: 'mithril' },
   { id: 'c_war_horse', cat: 'tools', name: 'Броня Боевого Коня', icon: 'horse_war', desc: 'Открывает Боевого Коня (таран + стрельба на скаку)', cost: { iron: 16, wheat: 6, gold: 60 }, mountUnlock: 'horse_war' },
 
   { id: 'c_torch', cat: 'blocks', name: 'Факелы (×4)', icon: 'torch_inventory', desc: 'Освещают тьму в шахте и ночью', cost: { wood: 3, coal: 2 }, give: { torches: 4 } },
@@ -1720,6 +1845,7 @@ const CRAFT_RECIPES = [
   { id: 'mat_rope', cat: 'blocks', name: 'Прочная верёвка', icon: 'mat_rope', desc: 'Материал ремесла для рюкзака, сбруи и композитного лука', cost: { res_plant_fiber: 3 }, give: { mat_rope: 1 } },
   { id: 'mat_tanned_leather', cat: 'blocks', name: 'Выделанная кожа', icon: 'mat_tanned_leather', desc: 'Прочная кожа для снаряжения и сбруи', cost: { res_hide: 2, res_tree_resin: 1 }, give: { mat_tanned_leather: 1 } },
   { id: 'mat_glass', cat: 'blocks', name: 'Стекло (выплавка)', icon: 'mat_glass', desc: 'Переплавляется из кварцевого песка для колб и Алхимической лаборатории', cost: { res_quartz_sand: 2, coal: 1 }, give: { mat_glass: 1 } },
+  { id: 'mat_gold_ingot', cat: 'blocks', name: 'Золотой слиток (Печь Ур.4+)', icon: 'mat_gold_ingot', desc: 'Выплавляется из 2× Золотой руды + 1× Угля для чеканки Монет Долины', cost: { res_gold_ore: 2, coal: 1 }, give: { mat_gold_ingot: 1 } },
 
   { id: 'craft_reinforced_backpack', cat: 'tools', name: 'Укреплённый рюкзак', icon: 'craft_reinforced_backpack', desc: 'Навсегда увеличивает вместимость личного инвентаря на +10 слотов', cost: { mat_tanned_leather: 4, mat_rope: 2, iron: 2 }, oneTimeUpgrade: 'reinforced_backpack' },
   { id: 'craft_horse_saddle', cat: 'tools', name: 'Конская сбруя', icon: 'craft_horse_saddle', desc: 'Навсегда +15% скорости на коне и -50% расхода выносливости в прыжке', cost: { mat_tanned_leather: 5, mat_rope: 3, iron: 2 }, oneTimeUpgrade: 'horse_saddle' },
@@ -1788,6 +1914,8 @@ const VALLEY_MARKET_CATALOG = [
   { id: 'mat_tanned_leather', basePrice: 34, minFurnaceLv: 3, cat: 'mat', pack: 2 },
   { id: 'steel', basePrice: 24, minFurnaceLv: 3, cat: 'mat', pack: 2 },
   { id: 'parts', basePrice: 30, minFurnaceLv: 3, cat: 'mat', pack: 2 },
+  { id: 'res_gold_ore', basePrice: 22, minFurnaceLv: 4, cat: 'res', pack: 2 },
+  { id: 'mat_gold_ingot', basePrice: 52, minFurnaceLv: 4, cat: 'mat', pack: 1 },
   // Кулинария и расходники (Печь Ур. 2–4)
   { id: 'food_berry_pie', basePrice: 28, minFurnaceLv: 2, cat: 'food', pack: 1 },
   { id: 'food_hearty_stew', basePrice: 44, minFurnaceLv: 3, cat: 'food', pack: 1 },
@@ -1854,6 +1982,9 @@ const DAILY_REWARDS_7 = [
 ];
 
 const STARS_SHOP_ITEMS = [
+  { id: 'coin_pouch_250', stars: 25, oneTime: false, icon: 'item_coin_pouch' },
+  { id: 'coin_pouch_750', stars: 65, oneTime: false, icon: 'item_coin_pouch' },
+  { id: 'coin_pouch_2000', stars: 150, oneTime: false, icon: 'item_coin_pouch' },
   { id: 'return_stone', stars: 35, oneTime: true, icon: 'return_stone' },
   { id: 'fuel_boost_pack', stars: 35, oneTime: false, dailyCap: 3, icon: 'coal_ore' },
   { id: 'starter_survivor_pack', stars: 45, oneTime: true, icon: 'explorers_kit_inventory' },
@@ -2266,13 +2397,15 @@ function createDefaultState() {
     skills: { w_crit: 0, w_hp: 0, w_bow: 0, g_double: 0, g_hunger: 0, g_crops: 0, r_contracts: 0, r_diplomacy: 0, r_hospital: 0 },
     rulerTitle: 'Поселенец', reputation: 0, questStep: 0,
 
-    gold: 90, wood: 36, stone: 28, dirt: 0, sand: 0,
+    gold: 90, valley_coins: 100, res_gold_ore: 0, mat_gold_ingot: 0, seed_golden_apple: 0,
+    wood: 36, stone: 28, dirt: 0, sand: 0,
     coal: 48, iron: 24, steel: 0, provisions: 36, parts: 0, blueprints: 0, speedups: 6,
     energy_crystals: 0, valley_blueprints: 0,
     speedupsPack: { '5m': 4, '15m': 2, '1h': 0, '4h': 0 },
     localSpeedupDaily: { date: '', byBuilding: {} },
     furnaceStar: 0,
     furnaceTemperStage: 0,
+    furnaceTempered: false,
     drillEnergy: 100,
     drillUpdatedAt: Date.now(),
     drillRefillDate: '',
@@ -2320,7 +2453,14 @@ function createDefaultState() {
 
     axeTier: 1, pickTier: 1, swordTier: 1,
     equippedArmor: 'none',
-    ownedArmors: { iron: false, obsidian: false, mithril: false },
+    equippedHelmet: 'none',
+    equippedHorseArmor: 'none',
+    activeHorseSkin: 'default',
+    unlockedHorseSkins: ['default'],
+    ownedArmors: { leather: false, iron: false, obsidian: false, mithril: false },
+    ownedHelmets: { leather: false, iron: false, mithril: false },
+    ownedHorseArmors: { iron: false, mithril: false },
+    unlockedDecors: {},
     ownedMounts: { horse_fast: false, horse_war: false, camel: false, snow_elk_mount: false, fire_stallion_mount: false, white_wolf_mount: false },
     activeMount: null, isMounted: false, isOnBoat: false, onTowerUid: null,
 
@@ -2415,7 +2555,7 @@ function getReputationInfo() {
 // Новые ресурсы биомов (кварцевый песок, смола, кристаллы, травы, волокно, сок, шкуры, ягоды) и материалы (стекло, верёвка, кожа) — СТРОГО запрещены в хотбаре!
 const HOTBAR_ALLOWED_IDS = new Set([
   'axe', 'pickaxe', 'drill', 'sword', 'shovel', 'hoe', 'watering_can', 'bow', 'arrows', 'ammo_fire_arrows', 'fishing_rod', 'boat_item',
-  'seed_wheat', 'seed_carrot', 'seed_pumpkin', 'seed_strawberry',
+  'seed_wheat', 'seed_carrot', 'seed_pumpkin', 'seed_strawberry', 'seed_golden_apple',
   'seed_berry', 'seed_oak', 'seed_pine', 'seed_winter_pine', 'seed_palm',
   'bread', 'cookedMeat', 'cheese', 'meatCarrots', 'pumpkinSoup', 'strawberryPie', 'cookedFish',
   'food_hearty_stew', 'food_berry_pie',
@@ -2508,25 +2648,35 @@ function getBaseBuildingSprite(b) {
   if (isBuildingUnderConstruction(b)) return 'build_scaffold';
   const def = BUILDINGS_CATALOG[b.type];
   if (!def) return 'characters_hut';
-  if (b.isDamaged && def.damagedSprite) {
-    return def.damagedSprite;
-  }
-  if (b.type === 'central_furnace' && state.furnaceFrozen && def.frozenSprite) {
-    return def.frozenSprite;
-  }
-  if (Array.isArray(def.sprites) && def.sprites.length > 0) {
+  let baseKey = def.sprite;
+  if (b.type === 'central_furnace') {
+    if (typeof getEffectiveFurnaceSprite === 'function') {
+      baseKey = getEffectiveFurnaceSprite(b);
+    } else if (state.furnaceFrozen && def.frozenSprite) {
+      baseKey = def.frozenSprite;
+    } else if (Array.isArray(def.sprites) && def.sprites.length > 0) {
+      const lv = Math.max(1, b.level || 1);
+      baseKey = def.sprites[Math.min(def.sprites.length - 1, lv - 1)];
+    }
+  } else if (Array.isArray(def.sprites) && def.sprites.length > 0) {
     const lv = Math.max(1, b.level || 1);
-    const idx = Math.min(def.sprites.length - 1, lv - 1);
-    return def.sprites[idx];
+    baseKey = def.sprites[Math.min(def.sprites.length - 1, lv - 1)];
   }
-  return def.sprite;
+  if (b.isDamaged) {
+    if (typeof resolveDamagedSpriteKey === 'function') {
+      const dmgKey = resolveDamagedSpriteKey(baseKey);
+      if (dmgKey) return dmgKey;
+    }
+    if (def.damagedSprite) return def.damagedSprite;
+  }
+  return baseKey;
 }
 
 // Экспоненциальная формула стоимости и эскалирующего времени строительства (Ур. 1 -> 10+)
 const BUILD_TIMES_LV1_10 = [0, 20, 120, 600, 2100, 7200, 21600, 57600, 129600, 259200];
 
 // Повышаем базовый maxLevel всех улучшаемых построек до 10 (+ звёзды Закалки Печи)
-['base_mine', 'base_shop', 'warehouse', 'workshop', 'barracks', 'hangar', 'hospital', 'tech_archive', 'alchemy_lab', 'tower', 'trap_spikes', 'trap_minefield', 'trap_turret'].forEach(k => {
+['base_mine', 'base_shop', 'warehouse', 'workshop', 'barracks', 'hangar', 'hospital', 'tech_archive', 'alchemy_lab', 'coin_press', 'tower', 'trap_spikes', 'trap_minefield', 'trap_turret'].forEach(k => {
   if (BUILDINGS_CATALOG[k]) {
     BUILDINGS_CATALOG[k].maxLevel = 10;
     if (k === 'tower') BUILDINGS_CATALOG[k].survivalBase = true;
@@ -2611,11 +2761,12 @@ function getFurnaceStats() {
   const diff = getDifficultySpec();
   const fLv = getFurnaceLevel();
   const frozen = Boolean(state.furnaceFrozen);
+  const isTemperedAura = fLv >= 10 && Boolean(state.furnaceTempered || (state.furnaceStar || 0) >= 1);
   const coalPerMin = frozen ? 0 : Number((spec.coalPerMinBase * (1 + (fLv - 1) * 0.25) * diff.fuelMult).toFixed(2));
-  const heatRadiusTiles = frozen ? 4.5 : (spec.heatRadiusTiles + (fLv - 1) * 1.4);
-  const targetTemp = frozen ? -32 : (spec.targetTemp + (fLv - 1) * 2);
-  const prodMult = frozen ? 0.50 : spec.prodMult;
-  return { modeKey, spec, fLv, frozen, coalPerMin, heatRadiusTiles, targetTemp, prodMult };
+  const heatRadiusTiles = frozen ? 4.5 : (isTemperedAura ? 36.0 : (spec.heatRadiusTiles + (fLv - 1) * 1.4));
+  const targetTemp = frozen ? -32 : (spec.targetTemp + (fLv - 1) * 2 + (isTemperedAura ? 10 : 0));
+  const prodMult = frozen ? 0.50 : (spec.prodMult * (isTemperedAura ? 1.15 : 1.0));
+  return { modeKey, spec, fLv, frozen, isTemperedAura, coalPerMin, heatRadiusTiles, targetTemp, prodMult };
 }
 
 function getBaseProductionRates() {
@@ -2724,6 +2875,10 @@ function loadGameProgress(showToast = false) {
     state.skills = { ...fresh.skills, ...(data.state.skills || {}) };
     state.relics = { ...fresh.relics, ...(data.state.relics || {}) };
     state.ownedArmors = { ...fresh.ownedArmors, ...(data.state.ownedArmors || {}) };
+    state.ownedHelmets = { ...fresh.ownedHelmets, ...(data.state.ownedHelmets || {}) };
+    state.ownedHorseArmors = { ...fresh.ownedHorseArmors, ...(data.state.ownedHorseArmors || {}) };
+    state.unlockedDecors = { ...fresh.unlockedDecors, ...(data.state.unlockedDecors || {}) };
+    if (!Array.isArray(state.unlockedHorseSkins) || !state.unlockedHorseSkins.length) state.unlockedHorseSkins = ['default'];
     state.ownedMounts = { ...fresh.ownedMounts, ...(data.state.ownedMounts || {}) };
     state.starsPurchases = { ...fresh.starsPurchases, ...(data.state.starsPurchases || {}) };
     state.baseProdAcc = { ...fresh.baseProdAcc, ...(data.state.baseProdAcc || {}) };

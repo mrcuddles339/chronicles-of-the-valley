@@ -16,6 +16,7 @@ function createTelegramBot({
   webappUrl,
   channelUrl,
   adminId,
+  adminIds,
   getOnlineCount,
   validateStarsPurchase,
   fulfillStarsPurchase,
@@ -23,7 +24,11 @@ function createTelegramBot({
 }) {
   const token = (botToken || '').trim();
   const enabled = Boolean(token);
-  const adminChatId = (adminId || '').trim();
+  const parsedAdminIds = Array.isArray(adminIds) && adminIds.length > 0
+    ? adminIds.map(s => String(s).trim()).filter(Boolean)
+    : String(adminId || '').split(',').map(s => s.trim()).filter(Boolean);
+  const adminChatId = parsedAdminIds[0] || '';
+  const isAdminTgId = (id) => Boolean(id && parsedAdminIds.includes(String(id).trim()));
   const cleanBotUser = (botUsername || process.env.BOT_USERNAME || 'ValleyChroniclesBot').replace(/^@/, '');
   const appUrl = (webappUrl || process.env.WEBAPP_URL || '').trim();
   const chanUrl = (channelUrl || process.env.CHANNEL_URL || `https://t.me/${cleanBotUser}`).trim();
@@ -355,7 +360,7 @@ function createTelegramBot({
       const row = ensureTelegramPlayer(from);
       const data = String(cq.data || '');
 
-      if (data === 'broadcast:confirm' && adminChatId && String(from.id) === adminChatId && pendingBroadcast) {
+      if (data === 'broadcast:confirm' && isAdminTgId(from.id) && pendingBroadcast) {
         const job = pendingBroadcast;
         pendingBroadcast = null;
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Рассылка запущена!' });
@@ -363,12 +368,12 @@ function createTelegramBot({
         runBroadcastQueue(job).catch(() => {});
         return;
       }
-      if (data === 'broadcast:cancel' && adminChatId && String(from.id) === adminChatId) {
+      if (data === 'broadcast:cancel' && isAdminTgId(from.id)) {
         pendingBroadcast = null;
         await tgApi('answerCallbackQuery', { callback_query_id: cq.id, text: 'Отменено' });
         return;
       }
-      if (data.startsWith('adm_user:') && adminChatId && String(from.id) === adminChatId) {
+      if (data.startsWith('adm_user:') && isAdminTgId(from.id)) {
         const [, act, targetUid] = data.split(':');
         if (act === 'comp') {
           const pRow = db.prepare('SELECT pending_rewards_json FROM players WHERE user_id = ?').get(targetUid);
@@ -456,7 +461,7 @@ function createTelegramBot({
     }
 
     // 5. Ответ администратора через Reply на тикет поддержки
-    if (adminChatId && String(from.id) === adminChatId && msg.reply_to_message) {
+    if (isAdminTgId(from.id) && msg.reply_to_message) {
       const handled = await handleAdminReply(msg);
       if (handled) return;
     }
@@ -593,7 +598,7 @@ function createTelegramBot({
       return;
     }
 
-    const isAdminSender = Boolean(adminChatId && String(from.id) === adminChatId);
+    const isAdminSender = isAdminTgId(from.id);
 
     if (cmd === '/stats' && isAdminSender) {
       await handleAdminStats(chatId);

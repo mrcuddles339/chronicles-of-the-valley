@@ -937,15 +937,48 @@ function drawBuildingSprite(b, isGhost, interiorScale = null) {
   } else if (b.type === 'elevator_pad' || b.type === 'bed_furniture') {
     drawWidth = w * 1.08 * kScale;
   } else if (info.survivalBase) {
-    drawWidth = info.isTrap ? w * 1.14 * kScale : w * 1.22 * kScale;
-    yOffset = info.isTrap ? 4 * kScale : 10 * kScale;
+    const isTemperedFurnace = b.type === 'central_furnace' && (b.level || 1) >= 10 && Boolean(state.furnaceTempered || (state.furnaceStar || 0) >= 1);
+    drawWidth = info.isTrap ? w * 1.14 * kScale : (isTemperedFurnace ? w * 1.54 * kScale : w * 1.22 * kScale);
+    yOffset = info.isTrap ? 4 * kScale : (isTemperedFurnace ? 14 * kScale : 10 * kScale);
+    if (isTemperedFurnace && !isGhost && !isBuildingUnderConstruction(b)) {
+      const pulse = 0.22 + Math.sin(animTick * 2.6) * 0.08;
+      const rg = ctx.createRadialGradient(cx, bottomY - h * 0.3, 12, cx, bottomY - h * 0.3, drawWidth * 0.62);
+      rg.addColorStop(0, `rgba(251, 191, 36, ${pulse + 0.16})`);
+      rg.addColorStop(0.65, `rgba(245, 158, 11, ${pulse * 0.6})`);
+      rg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(cx, bottomY - h * 0.3, drawWidth * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  const spriteToDraw = info.survivalBase ? getBaseBuildingSprite(b) : info.sprite;
+  let spriteToDraw = info.survivalBase ? getBaseBuildingSprite(b) : info.sprite;
+  let usedDamagedFallback = false;
+  if (b.isDamaged && !isBuildingUnderConstruction(b)) {
+    if (!info.survivalBase && typeof resolveDamagedSpriteKey === 'function') {
+      const dk = resolveDamagedSpriteKey(spriteToDraw);
+      if (dk) spriteToDraw = dk;
+      else usedDamagedFallback = true;
+    } else if (!String(spriteToDraw).endsWith('_damaged')) {
+      usedDamagedFallback = true;
+    }
+  }
+  if (usedDamagedFallback) {
+    ctx.filter = 'brightness(0.68) contrast(1.12) saturate(0.65)';
+  }
   // Тени под зданиями и постройками полностью отключены (V14)
   if (!drawSpriteAnchored(spriteToDraw, cx, bottomY + yOffset, drawWidth)) {
     ctx.fillStyle = '#78350f';
     ctx.fillRect(cx - drawWidth / 2, bottomY - drawWidth * 0.7, drawWidth, drawWidth * 0.7);
+  }
+  if (usedDamagedFallback) {
+    ctx.filter = 'none';
+    const smY = bottomY - h * 0.75 - ((animTick * 14) % 22);
+    ctx.fillStyle = 'rgba(100,116,139,0.42)';
+    ctx.beginPath();
+    ctx.arc(cx + Math.sin(animTick * 2) * 8, smY, 10, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Анимация огня/дыма (или инея) на Центральной Печи
@@ -1429,10 +1462,59 @@ function drawCharacterSprite(ch, isPlayer, interiorScale = null) {
   }
 
   const isMountedNow = Boolean(isPlayer && state.isMounted && state.activeMount);
+  let liftedNameY = y - 50 * kScale;
+
+  if (isPlayer && typeof PaperDollRenderer !== 'undefined') {
+    const activeTool = getActiveHotbarTool();
+    const swingProg = ch.swingTimer > 0 ? Math.max(0, Math.min(1, 1 - (ch.swingTimer / 10))) : 0;
+    const isBowCharging = Boolean(activeTool?.id === 'bow' || activeTool?.id === 'ammo_fire_arrows') && (Date.now() - (state.lastBowShotAt || 0) < 320);
+    ctx.save();
+    if (player.hitFlash > 0) {
+      ctx.filter = 'brightness(1.5) sepia(1) hue-rotate(-45deg) saturate(3)';
+      player.hitFlash--;
+    }
+    const pdRes = PaperDollRenderer.drawLayeredEntity(ctx, {
+      x,
+      baseY: baseY - (towerLift * kScale) + boatBob,
+      z: ch.z,
+      kScale,
+      flip,
+      isMounted: isMountedNow,
+      activeMount: state.activeMount || 'horse_fast',
+      horseSkin: state.activeHorseSkin || 'default',
+      hasSaddle: Boolean(state.upgrades?.horse_saddle),
+      horseArmor: state.equippedHorseArmor || 'none',
+      armor: state.equippedArmor || 'none',
+      helmet: state.equippedHelmet || 'none',
+      handToolId: activeTool && !activeTool.isEmpty ? activeTool.id : null,
+      hasCompositeBow: Boolean(state.upgrades?.composite_bow),
+      hasFireArrows: Boolean((state.ammo_fire_arrows || 0) > 0 && (activeTool?.id === 'ammo_fire_arrows' || (state.arrows || 0) <= 0)),
+      swingTimer: ch.swingTimer || 0,
+      bowChargePct: isBowCharging ? 1 : 0,
+      hitFlash: false,
+      isNightOrMine: isMineScene() || (typeof getDayPhaseInfo === 'function' && getDayPhaseInfo().phase === 'night')
+    });
+    ctx.restore();
+    if (typeof pdRes === 'number') liftedNameY = pdRes;
+    else if (pdRes && typeof pdRes.nameY === 'number') liftedNameY = pdRes.nameY;
+
+    if (ch.swingTimer > 0) {
+      ch.swingTimer--;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(Math.round(x + (flip ? -16 : 16) * kScale), Math.round(y - 18 * kScale), 17 * kScale, -0.7, 1.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawNeatTag(x, liftedNameY, getHeroDisplayName(), '', '#fde047');
+    return;
+  }
+
   if (isMountedNow) {
     const mSpec = MOUNTS_CATALOG[state.activeMount];
     if (mSpec) {
-      // horse_fast.png смотрит ВПРАВО -> используем flip (НЕ !flip), чтобы всадник и конь ВСЕГДА смотрели в одну сторону!
       drawSpriteAnchored(mSpec.sprite, x, baseY + 8 - ch.z, 76 * kScale, flip);
     }
   }
@@ -1444,50 +1526,19 @@ function drawCharacterSprite(ch, isPlayer, interiorScale = null) {
     player.hitFlash--;
   }
   if (isMountedNow) {
-    // Обрезаем нижнюю треть ног всадника, чтобы герой естественно СИДЕЛ в седле (не стоял на спине лошади!)
-    const riderSeatY = baseY - (ch.z + 10) * kScale;
+    const riderSeatY = baseY - (ch.z + 18) * kScale;
     ctx.beginPath();
     ctx.rect(x - 36 * kScale, riderSeatY - 68 * kScale, 72 * kScale, 50 * kScale);
     ctx.clip();
     drawSpriteAnchored(spriteName, x + (flip ? 3 : -3) * kScale, riderSeatY, 46 * kScale, flip);
+    liftedNameY = riderSeatY - 64 * kScale;
   } else {
     drawSpriteAnchored(spriteName, x, y + 6 * kScale, 50 * kScale, flip);
   }
-
-  if (isPlayer && state.equippedArmor && state.equippedArmor !== 'none') {
-    const armorSpec = ARMOR_SPECS[state.equippedArmor];
-    if (armorSpec && isSpriteReady(armorSpec.icon)) {
-      drawSpriteAnchored(armorSpec.icon, x, y - 10 * kScale, 24 * kScale, flip);
-    }
-  }
   ctx.restore();
 
-  const activeTool = isPlayer ? getActiveHotbarTool() : null;
-  if (isPlayer && activeTool && !activeTool.isEmpty) {
-    if (activeTool.id === 'torch' && state.torches > 0) {
-      drawSpriteAnchored('torch', x + (flip ? -16 : 16) * kScale, y - 6 * kScale, 26 * kScale);
-    } else if (activeTool.id === 'bow' && state.hasBow > 0) {
-      drawSpriteAnchored('bow_inventory', x + (flip ? -16 : 16) * kScale, y - 10 * kScale, 26 * kScale, flip);
-    } else if (activeTool.id === 'fishing_rod' && state.hasFishingRod > 0) {
-      drawSpriteAnchored('fishing_rod_inventory', x + (flip ? -18 : 18) * kScale, y - 10 * kScale, 28 * kScale, flip);
-    } else if (activeTool.isResourceItem && activeTool.icon) {
-      drawSpriteAnchored(activeTool.icon, x + (flip ? -16 : 16) * kScale, y - 12 * kScale, 22 * kScale);
-    }
-  }
-
-  if (isPlayer && ch.swingTimer > 0) {
-    ch.swingTimer--;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(Math.round(x + (flip ? -16 : 16) * kScale), Math.round(y - 18 * kScale), 17 * kScale, -0.7, 1.2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   if (isPlayer) {
-    drawNeatTag(x, y - 50 * kScale, getHeroDisplayName(), '', '#fde047');
+    drawNeatTag(x, liftedNameY, getHeroDisplayName(), '', '#fde047');
   } else if (!isPlayer && ch.name) {
     drawNeatTag(x, y - 48 * kScale, getNpcDisplayName(ch), getNpcRole(ch), '#fef08a');
   }
@@ -1993,19 +2044,50 @@ function drawFlyingBirds() {
 }
 
 function drawRainEffect() {
-  if (state.weather !== 'rain' && state.weather !== 'storm') return;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (let i = 0; i < 42; i++) {
-    const rx = (i * 97 + animTick * 190) % viewCssW;
-    const ry = (i * 53 + animTick * 350) % viewCssH;
-    ctx.moveTo(rx, ry);
-    ctx.lineTo(rx - 4, ry + 14);
+  const w = state.weather || 'sunny';
+  if (w === 'rain' || w === 'storm') {
+    ctx.save();
+    const isStorm = w === 'storm';
+    ctx.strokeStyle = isStorm ? 'rgba(186, 230, 253, 0.62)' : 'rgba(186, 230, 253, 0.42)';
+    ctx.lineWidth = isStorm ? 1.6 : 1.2;
+    const count = isStorm ? 85 : 46;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const rx = (i * 97 + animTick * (isStorm ? 260 : 190)) % viewCssW;
+      const ry = (i * 53 + animTick * (isStorm ? 460 : 350)) % viewCssH;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - (isStorm ? 7 : 4), ry + (isStorm ? 19 : 14));
+    }
+    ctx.stroke();
+    if (isStorm) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+      ctx.fillRect(0, 0, viewCssW, viewCssH);
+    }
+    ctx.restore();
+  } else if (w === 'snow') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+    for (let i = 0; i < 64; i++) {
+      const sx = ((i * 83 + animTick * 38 + Math.sin(animTick * 1.4 + i) * 26) % viewCssW + viewCssW) % viewCssW;
+      const sy = (i * 67 + animTick * 88) % viewCssH;
+      const r = 1.6 + (i % 3) * 0.9;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.08)';
+    ctx.fillRect(0, 0, viewCssW, viewCssH);
+    ctx.restore();
+  } else if (w === 'fog') {
+    ctx.save();
+    const g = ctx.createLinearGradient(0, 0, 0, viewCssH);
+    g.addColorStop(0, 'rgba(203, 213, 225, 0.28)');
+    g.addColorStop(0.5, 'rgba(226, 232, 240, 0.20)');
+    g.addColorStop(1, 'rgba(148, 163, 184, 0.30)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, viewCssW, viewCssH);
+    ctx.restore();
   }
-  ctx.stroke();
-  ctx.restore();
 }
 
 function isDamageFloatingText(text) {
@@ -2948,6 +3030,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         let dmg = Math.max(3, Math.round(5.5 * meleeTier * hungerMult));
         if (isCrit) dmg *= 2;
         m.hp -= dmg;
+        if (m.kind === 'mine_boss_marauder' || m.isBoss) {
+          const bMsg = t('v18.boss_hit_msg', { dmg: Math.round(dmg) });
+          addFloatingText(m.x, m.y - 46, bMsg, '#fde047');
+          if (typeof showGameToast === 'function') showGameToast(bMsg, 'gold', '💥');
+        }
         if (m.hp <= 0) {
           monsters.splice(i, 1);
           if (m.kind === 'mine_boss_marauder') {
@@ -2970,8 +3057,15 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
     }
   }
 
-  // 15) Ближний бой с воинами племён, рейдерами и охота (Меч ИЛИ Топор!)
+  // 15) Ближний бой с воинами племён, рейдерами, зданиями в PvP-рейде и охота (Меч ИЛИ Топор!)
   if (state.scene === 'world') {
+    if (typeof CoCBaseRaid !== 'undefined' && CoCBaseRaid.active) {
+      const siegeDmg = Math.max(25, Math.round(35 * meleeTier * hungerMult));
+      if (CoCBaseRaid.tryAttackDefenderBuilding(siegeDmg)) {
+        SoundEngine.playHitStone();
+        return;
+      }
+    }
     for (let i = (state.activeRaidEnemies || []).length - 1; i >= 0; i--) {
       const re = state.activeRaidEnemies[i];
       if (Math.hypot(player.x - re.x, player.y - re.y) < 90) {
@@ -3018,6 +3112,11 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
           addFloatingText(u.x, u.y - 28, `🤝 -${dmg}`, '#67e8f9');
         } else {
           u.hp -= dmg;
+          if (u.isBoss) {
+            const bMsg = t('v18.boss_hit_msg', { dmg: Math.round(dmg) });
+            addFloatingText(u.x, u.y - 46, bMsg, '#fde047');
+            if (typeof showGameToast === 'function') showGameToast(bMsg, 'gold', '💥');
+          }
           if (u.hp <= 0) handleTribeUnitDefeated(i);
           else addFloatingText(u.x, u.y - 28, isCrit ? t('msg.crit_hit', { dmg }) : `-${dmg} HP`, isCrit ? '#fde047' : '#f87171');
         }
@@ -3162,7 +3261,12 @@ function performPrimaryAction(clickTx = null, clickTy = null, clickWx = null, cl
         else if (r.type === 'ruby_rock') { const v = amt(oreRoll()); giveRes('ruby', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('ruby') }), '#fb7185'); }
         else if (r.type === 'diamond_rock') { const v = amt(oreRoll()); giveRes('diamond', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('diamond') }), '#38bdf8'); }
         else if (r.type === 'obsidian_rock') { const v = amt(oreRoll()); giveRes('obsidian', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('obsidian') }), '#a78bfa'); }
-        else if (r.type === 'gold_rock') { const v = 22 * dbl; giveRes('gold', v); giveRes('stone', 1); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('gold') }), '#facc15'); }
+        else if (r.type === 'gold_rock') {
+          const v = 22 * dbl;
+          const oreV = amt(2);
+          giveRes('gold', v); giveRes('res_gold_ore', oreV); giveRes('stone', 1);
+          addFloatingText(rx, ry - 34, `+${v} ${getResName('gold')}, +${oreV} ${getResName('res_gold_ore')}`, '#facc15');
+        }
         else if (r.type === 'iron_rock') { const v = amt(oreRoll()); giveRes('iron', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('iron') }), '#e2e8f0'); }
         else if (r.type === 'coal_rock') { const v = amt(oreRoll()); giveRes('coal', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('coal') }), '#cbd5e1'); }
         else if (r.type.includes('rock')) { const v = amt(oreRoll()); giveRes('stone', v); addFloatingText(rx, ry - 34, t('msg.gain_res', { v, name: getResName('stone') }), '#cbd5e1'); }
@@ -4307,9 +4411,10 @@ function updateBuildFloatBar() {
 function renderBuildGrid() {
   const g = document.getElementById('buildCatalogGrid');
   const fLv = getFurnaceLevel();
-  const buildable = Object.values(BUILDINGS_CATALOG).filter(b =>
-    !b.hiddenInBuild || (b.outpostBuildable && fLv >= (b.minFurnaceLv || 1))
-  );
+  const buildable = Object.values(BUILDINGS_CATALOG).filter(b => {
+    if (b.requiresUnlock && !state.unlockedDecors?.[b.requiresUnlock]) return false;
+    return !b.hiddenInBuild || (b.outpostBuildable && fLv >= (b.minFurnaceLv || 1));
+  });
   g.innerHTML = buildable.map(b => {
     const lockedLv = Boolean(b.minFurnaceLv && fLv < b.minFurnaceLv);
     const alreadyBuilt = Boolean(b.uniqueLimit && scenes.world.buildings.filter(x => x.type === b.id).length >= b.uniqueLimit);
@@ -4555,7 +4660,7 @@ function togglePanel(name) {
     SoundManager.stopLoopSfx('furnace', 110);
   }
 
-  const panels = ['base', 'tech', 'alchemy', 'market', 'news', 'admin', 'clanHub', 'rewards', 'coop', 'rules', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'social', 'skills', 'pets', 'backpack', 'fishing'];
+  const panels = ['base', 'tech', 'alchemy', 'market', 'collector', 'news', 'admin', 'clanHub', 'rewards', 'coop', 'rules', 'craft', 'build', 'war', 'workers', 'elevator', 'menu', 'stars', 'altar', 'social', 'skills', 'pets', 'backpack', 'fishing'];
   panels.forEach(p => {
     const el = document.getElementById(`${p}Panel`);
     if (el) el.classList.toggle('open', state.activePanel === p);
@@ -4575,6 +4680,7 @@ function togglePanel(name) {
   if (state.activePanel === 'tech' && typeof EndgameSystem !== 'undefined') EndgameSystem.refreshTechPanel();
   if (state.activePanel === 'alchemy' && typeof renderAlchemyPanel === 'function') renderAlchemyPanel();
   if (state.activePanel === 'market' && typeof ValleyMarket !== 'undefined') ValleyMarket.render();
+  if (state.activePanel === 'collector' && typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.renderCollectorPanel();
   if (typeof SoundManager !== 'undefined') SoundManager.syncSceneBgm();
   if (state.activePanel === 'build') renderBuildGrid();
   if (state.activePanel === 'craft') renderCraftGrid();
@@ -4671,7 +4777,24 @@ function craftItem(id) {
       state[rec.upgrade.key] = rec.upgrade.val;
     }
   }
-  if (rec.armorUnlock) { state.ownedArmors[rec.armorUnlock] = true; state.equippedArmor = rec.armorUnlock; }
+  if (rec.armorUnlock) {
+    if (!state.ownedArmors) state.ownedArmors = {};
+    state.ownedArmors[rec.armorUnlock] = true;
+    state.equippedArmor = rec.armorUnlock;
+    if (typeof PaperDollRenderer !== 'undefined') PaperDollRenderer.equipSlot('armor', rec.armorUnlock);
+  }
+  if (rec.helmetUnlock) {
+    if (!state.ownedHelmets) state.ownedHelmets = {};
+    state.ownedHelmets[rec.helmetUnlock] = true;
+    state.equippedHelmet = rec.helmetUnlock;
+    if (typeof PaperDollRenderer !== 'undefined') PaperDollRenderer.equipSlot('helmet', rec.helmetUnlock);
+  }
+  if (rec.horseArmorUnlock) {
+    if (!state.ownedHorseArmors) state.ownedHorseArmors = {};
+    state.ownedHorseArmors[rec.horseArmorUnlock] = true;
+    state.equippedHorseArmor = rec.horseArmorUnlock;
+    if (typeof PaperDollRenderer !== 'undefined') PaperDollRenderer.equipSlot('horseArmor', rec.horseArmorUnlock);
+  }
   if (rec.mountUnlock) { state.ownedMounts[rec.mountUnlock] = true; state.activeMount = rec.mountUnlock; }
   SoundEngine.playCraft();
   addFloatingText(player.x, player.y - 46, t('msg.crafted', { name: t(`craft.${rec.id}.name`) }), '#4ade80');
@@ -4775,15 +4898,56 @@ function renderChestAndInventoryUI() {
 
   const strip = document.getElementById('armorEquipStrip');
   if (strip) {
-    const ownedTiers = ['none', 'iron', 'obsidian', 'mithril'].filter(tier => tier === 'none' || Boolean(state.ownedArmors?.[tier]));
-    strip.innerHTML = `<span style="font-size:11px; font-weight:900; color:#fde68a;">${t('panel.chest.armor_lbl')}</span>` +
-      ownedTiers.map(tier => {
-        const active = state.equippedArmor === tier;
-        const spec = ARMOR_SPECS[tier];
-        return `<button class="sub-tab ${active ? 'active' : ''}" onclick="equipArmor('${tier}')">
-          ${tier !== 'none' ? texIcon(spec.icon, 16) : ''} ${t(`armor.${tier}_short`)}
-        </button>`;
-      }).join('');
+    const ownedArmors = ['none', 'leather', 'iron', 'obsidian', 'mithril'].filter(tier => tier === 'none' || Boolean(state.ownedArmors?.[tier]));
+    const ownedHelmets = ['none', 'leather', 'iron', 'mithril'].filter(tier => tier === 'none' || Boolean(state.ownedHelmets?.[tier]));
+    const ownedHorseArmors = ['none', 'iron', 'mithril'].filter(tier => tier === 'none' || Boolean(state.ownedHorseArmors?.[tier]));
+    const horseSkins = Array.isArray(state.unlockedHorseSkins) && state.unlockedHorseSkins.length ? state.unlockedHorseSkins : ['default'];
+
+    strip.innerHTML = `
+      <div class="paper-doll-preview-box">
+        <canvas id="paperDollPreviewCanvas" width="280" height="128"></canvas>
+        <div class="paper-doll-controls">
+          <div class="pd-row">
+            <span class="pd-lbl">${t('panel.chest.armor_lbl')}</span>
+            ${ownedArmors.map(tier => {
+              const active = (state.equippedArmor || 'none') === tier;
+              const spec = ARMOR_SPECS[tier] || ARMOR_SPECS.none;
+              return `<button class="sub-tab ${active ? 'active' : ''}" onclick="PaperDollRenderer.equipSlot('armor','${tier}')">${tier !== 'none' ? texIcon(spec.icon, 15) : ''} ${t(`armor.${tier}_short`)}</button>`;
+            }).join('')}
+          </div>
+          <div class="pd-row">
+            <span class="pd-lbl">🪖 ${t('v18.helmet_lbl')}</span>
+            ${ownedHelmets.map(tier => {
+              const active = (state.equippedHelmet || 'none') === tier;
+              const ico = tier === 'none' ? '' : texIcon(`equip_helmet_${tier}`, 15);
+              return `<button class="sub-tab ${active ? 'active' : ''}" onclick="PaperDollRenderer.equipSlot('helmet','${tier}')">${ico} ${t(`armor.${tier}_short`)}</button>`;
+            }).join('')}
+          </div>
+          <div class="pd-row">
+            <span class="pd-lbl">🐎 ${t('v18.horse_skin_lbl')}</span>
+            ${horseSkins.map(sk => {
+              const normSk = sk === 'horse_skin_black' ? 'black' : (sk === 'horse_skin_white' ? 'white' : sk);
+              const curSk = state.activeHorseSkin === 'horse_skin_black' ? 'black' : (state.activeHorseSkin === 'horse_skin_white' ? 'white' : (state.activeHorseSkin || 'default'));
+              const active = curSk === normSk;
+              const ico = normSk === 'default' ? '🐴' : texIcon(normSk === 'black' ? 'horse_skin_black' : 'horse_skin_white', 15);
+              const lbl = normSk === 'black' ? t('v18.skin_black') : (normSk === 'white' ? t('v18.skin_white') : t('v18.skin_default'));
+              return `<button class="sub-tab ${active ? 'active' : ''}" onclick="PaperDollRenderer.equipSlot('horse_skin','${normSk}')">${ico} ${lbl}</button>`;
+            }).join('')}
+          </div>
+          <div class="pd-row">
+            <span class="pd-lbl">🛡️ ${t('v18.horse_armor_lbl')}</span>
+            ${ownedHorseArmors.map(tier => {
+              const active = (state.equippedHorseArmor || 'none') === tier;
+              const ico = tier === 'none' ? '' : texIcon(`equip_horse_armor_${tier}`, 15);
+              return `<button class="sub-tab ${active ? 'active' : ''}" onclick="PaperDollRenderer.equipSlot('horseArmor','${tier}')">${ico} ${t(`armor.${tier}_short`)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    if (typeof PaperDollRenderer !== 'undefined') {
+      setTimeout(() => PaperDollRenderer.renderInventoryPreview('paperDollPreviewCanvas'), 25);
+    }
   }
 
   const invEl = document.getElementById('invItemsList');
@@ -5540,7 +5704,13 @@ function updateAllProjectiles(dt) {
           if (Math.hypot(p.x - m.x, p.y - m.y) < 28) {
             m.hp -= p.dmg; hit = true;
             if (p.isFire) { m.burnUntil = now + 3000; m.burnDmg = Math.max(3, Math.round(p.dmg * 0.25)); m.nextBurnAt = now + 500; }
-            addFloatingText(m.x, m.y - 28, p.isFire ? `🔥🏹 -${p.dmg}` : (p.isCrit ? `💥🏹 -${p.dmg}!` : `🏹 -${p.dmg}`), p.isFire ? '#fb923c' : (p.isCrit ? '#fde047' : '#38bdf8'));
+            if (m.kind === 'mine_boss_marauder' || m.isBoss) {
+              const bMsg = t('v18.boss_hit_msg', { dmg: Math.round(p.dmg) });
+              addFloatingText(m.x, m.y - 44, bMsg, '#fde047');
+              if (typeof showGameToast === 'function') showGameToast(bMsg, 'gold', '💥');
+            } else {
+              addFloatingText(m.x, m.y - 28, p.isFire ? `🔥🏹 -${p.dmg}` : (p.isCrit ? `💥🏹 -${p.dmg}!` : `🏹 -${p.dmg}`), p.isFire ? '#fb923c' : (p.isCrit ? '#fde047' : '#38bdf8'));
+            }
             if (m.hp <= 0) {
               mons.splice(mIdx, 1); state.gold += 25; state.xp += 22; syncPlayerLevel();
               if (m.kind === 'stone_golem') { state.mithril += 2; state.ruby += 2; }
@@ -5565,7 +5735,13 @@ function updateAllProjectiles(dt) {
             }
             u.hp -= p.dmg; hit = true;
             if (p.isFire) { u.burnUntil = now + 3000; u.burnDmg = Math.max(3, Math.round(p.dmg * 0.25)); u.nextBurnAt = now + 500; }
-            addFloatingText(u.x, u.y - 28, p.isFire ? `🔥🏹 -${p.dmg}` : (p.isCrit ? `💥🏹 -${p.dmg}!` : `🏹 -${p.dmg}`), p.isFire ? '#fb923c' : (p.isCrit ? '#fde047' : '#38bdf8'));
+            if (u.isBoss) {
+              const bMsg = t('v18.boss_hit_msg', { dmg: Math.round(p.dmg) });
+              addFloatingText(u.x, u.y - 44, bMsg, '#fde047');
+              if (typeof showGameToast === 'function') showGameToast(bMsg, 'gold', '💥');
+            } else {
+              addFloatingText(u.x, u.y - 28, p.isFire ? `🔥🏹 -${p.dmg}` : (p.isCrit ? `💥🏹 -${p.dmg}!` : `🏹 -${p.dmg}`), p.isFire ? '#fb923c' : (p.isCrit ? '#fde047' : '#38bdf8'));
+            }
             if (u.hp <= 0) handleTribeUnitDefeated(uIdx);
             break;
           }
@@ -6940,6 +7116,9 @@ function updateBaseHudStrip() {
       `<span class="res-cap-pill" title="${getResName('speedups')}">⚡ ${state.speedups || 0}</span>`;
   }
 
+  const vcVal = document.getElementById('hudValleyCoinsVal');
+  if (vcVal) vcVal.textContent = Math.floor(state.valley_coins || 0).toLocaleString();
+
   // Индикатор личных добытых ресурсов игрока в Рюкзаке (отдельно от Склада базы!)
   const bpBox = document.getElementById('hudBackpackRes');
   if (bpBox) {
@@ -7167,6 +7346,12 @@ function startBuildOnSlot(slotId, type) {
   const fLv = getFurnaceLevel();
   if (fLv < (def.minFurnaceLv || 1)) {
     addFloatingText(player.x, player.y - 42, t('msg.need_furnace_lv', { lv: def.minFurnaceLv }), '#f87171');
+    return;
+  }
+  if (def.uniqueLimit && scenes.world.buildings.filter(x => x.type === type).length >= def.uniqueLimit) {
+    const limitMsg = type === 'base_mine' ? t('v18.mine_limit_one') : t('panel.stars.owned');
+    addFloatingText(player.x, player.y - 42, limitMsg, '#fbbf24');
+    if (typeof showGameToast === 'function') showGameToast(limitMsg, 'warn', '⛏️');
     return;
   }
   const cost = getBaseBuildCost(type, 1);
@@ -7571,7 +7756,9 @@ function renderBasePanel() {
         </div>
       </div>
     ` : '';
-    const warehouseStorageHtml = b.type === 'warehouse' ? renderBaseStorageGridHTML() : '';
+    const warehouseStorageHtml = b.type === 'warehouse'
+      ? renderBaseStorageGridHTML()
+      : (b.type === 'coin_press' && typeof ValleyCoinsEconomy !== 'undefined' ? ValleyCoinsEconomy.renderGoldSmeltAndMintHTML() : '');
 
     body.innerHTML = `
       <div class="base-hero-box">
@@ -7631,19 +7818,23 @@ function renderBasePanel() {
       <div class="catalog-grid">
         ${candidates.map(def => {
           const unlocked = fLv >= (def.minFurnaceLv || 1);
+          const alreadyMax = Boolean(def.uniqueLimit && scenes.world.buildings.filter(x => x.type === def.id).length >= def.uniqueLimit);
+          const canBuildHere = unlocked && !alreadyMax;
           const cost = getBaseBuildCost(def.id, 1);
           const dur = getBaseBuildTimeSec(def.id, 1);
           return `
-            <div class="item-card ${unlocked ? '' : 'locked-card'}" onclick="${unlocked ? `startBuildOnSlot('${sl.id}','${def.id}')` : ''}">
+            <div class="item-card ${canBuildHere ? '' : 'locked-card'}" onclick="${canBuildHere ? `startBuildOnSlot('${sl.id}','${def.id}')` : ''}">
               <div class="craft-big-icon">${texIcon(def.sprite, 46)}</div>
               <div style="flex:1;">
                 <div class="ic-title">${getBuildingName(def.id)}</div>
                 <div class="ic-meta">${getBuildingDesc(def.id)}</div>
                 <div class="ic-costs">${formatCosts(cost)} <span class="cost-chip">⏱️ ${formatDuration(dur)}</span></div>
                 <div style="margin-top:5px;">
-                  ${unlocked
-                    ? `<span class="unlock-badge">🏗️ ${t('panel.base.build_btn')}</span>`
-                    : `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: def.minFurnaceLv })}</span>`}
+                  ${alreadyMax
+                    ? `<span class="unlock-badge locked">✅ ${def.id === 'base_mine' ? t('v18.mine_limit_one') : t('panel.stars.owned')}</span>`
+                    : (unlocked
+                      ? `<span class="unlock-badge">🏗️ ${t('panel.base.build_btn')}</span>`
+                      : `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: def.minFurnaceLv })}</span>`)}
                 </div>
               </div>
             </div>
@@ -8347,7 +8538,13 @@ function damageRaidEnemy(idx, dmg, killerGuard = null, isCrit = false) {
   if (!re) return;
   re.hp -= dmg;
   re.hurtAnimTimer = 12;
-  addFloatingText(re.x, re.y - 30, isCrit ? `💥 -${Math.round(dmg)}!` : `-${Math.round(dmg)}`, isCrit ? '#fde047' : '#f87171');
+  if (re.isBoss && !killerGuard) {
+    const bMsg = t('v18.boss_hit_msg', { dmg: Math.round(dmg) });
+    addFloatingText(re.x, re.y - 44, bMsg, '#fde047');
+    if (typeof showGameToast === 'function') showGameToast(bMsg, 'gold', '💥');
+  } else {
+    addFloatingText(re.x, re.y - 30, isCrit ? `💥 -${Math.round(dmg)}!` : `-${Math.round(dmg)}`, isCrit ? '#fde047' : '#f87171');
+  }
   if (re.hp <= 0) {
     arr.splice(idx, 1);
     const diff = getDifficultySpec();
@@ -8737,6 +8934,7 @@ syncHudLayoutVars();
 
 if (typeof LivingWorld !== 'undefined') LivingWorld.init();
 if (typeof AdminNews !== 'undefined') AdminNews.init();
+if (typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.init();
 
 if (hasSaved) {
   checkOfflineEarnings();

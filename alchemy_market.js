@@ -114,6 +114,7 @@ function renderFurnaceSmeltingHTML() {
       </div>
       <div class="ic-costs" style="margin-top:6px;">${formatCosts({ res_quartz_sand: 2, coal: 1 })}</div>
     </div>
+    ${typeof ValleyCoinsEconomy !== 'undefined' ? ValleyCoinsEconomy.renderGoldSmeltAndMintHTML() : ''}
   `;
 }
 
@@ -343,6 +344,7 @@ const ValleyMarket = {
   boardListings: [],
   myStall: [],
   marketSlots: 3,
+  paidSlots: 0,
   lastPromoteAt: 0,
   nextRefreshAt: 0,
   _autoRefreshTimer: null,
@@ -413,7 +415,8 @@ const ValleyMarket = {
       if (r && r.ok && r.data?.ok) {
         this.boardListings = Array.isArray(r.data.board) ? r.data.board : [];
         this.myStall = Array.isArray(r.data.myStall) ? r.data.myStall : [];
-        this.marketSlots = Math.max(3, Math.min(8, Number(r.data.marketSlots || 3)));
+        this.paidSlots = Math.max(0, Math.min(10, Number(r.data.paidMarketSlots || 0)));
+        this.marketSlots = Math.max(3, Math.min(13, Number(r.data.marketSlots || (3 + this.paidSlots))));
         this.lastPromoteAt = Number(r.data.lastPromoteAt || 0);
         if (state.activePanel === 'market') this.render();
         return;
@@ -425,12 +428,14 @@ const ValleyMarket = {
   },
 
   open(tab = 'p2p', subTab = 'board') {
-    if (tab === 'board') { this.activeTab = 'p2p'; this.activeSubTab = 'board'; }
+    if (tab === 'orders') { this.activeTab = 'orders'; }
+    else if (tab === 'board') { this.activeTab = 'p2p'; this.activeSubTab = 'board'; }
     else if (tab === 'stall') { this.activeTab = 'p2p'; this.activeSubTab = 'stall'; }
     else if (tab === 'merchant' || tab === 'market') { this.activeTab = 'merchant'; }
     else { this.activeTab = 'p2p'; this.activeSubTab = subTab || 'board'; }
     togglePanel('market');
     this.fetchState();
+    if (this.activeTab === 'orders' && typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.fetchEconomyState();
     if (!this._autoRefreshTimer) {
       this._autoRefreshTimer = setInterval(() => {
         if (state?.activePanel === 'market' && this.activeTab === 'p2p') this.fetchState();
@@ -440,12 +445,14 @@ const ValleyMarket = {
 
   switchTab(tab) {
     SoundEngine.playClick();
-    if (tab === 'board') { this.activeTab = 'p2p'; this.activeSubTab = 'board'; }
+    if (tab === 'orders') { this.activeTab = 'orders'; }
+    else if (tab === 'board') { this.activeTab = 'p2p'; this.activeSubTab = 'board'; }
     else if (tab === 'stall') { this.activeTab = 'p2p'; this.activeSubTab = 'stall'; }
     else if (tab === 'merchant' || tab === 'market') { this.activeTab = 'merchant'; }
     else { this.activeTab = 'p2p'; }
     this.render();
     if (this.activeTab === 'p2p') this.fetchState();
+    if (this.activeTab === 'orders' && typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.fetchEconomyState();
   },
 
   switchSubTab(sub) {
@@ -693,8 +700,22 @@ const ValleyMarket = {
     if (!body) return;
     const tMerch = document.getElementById('marketTab-market');
     const tP2p = document.getElementById('marketTab-board');
+    const tOrd = document.getElementById('marketTab-orders');
     if (tMerch) tMerch.classList.toggle('active', this.activeTab === 'merchant');
     if (tP2p) tP2p.classList.toggle('active', this.activeTab === 'p2p');
+    if (tOrd) tOrd.classList.toggle('active', this.activeTab === 'orders');
+
+    const coinIco = typeof texIcon === 'function' ? texIcon('currency_valley_coin', 15) : '🪙';
+
+    // ==================== ВКЛАДКА 3: «ЗАКАЗЫ ДОЛИНЫ» (V18) ====================
+    if (this.activeTab === 'orders') {
+      if (typeof ValleyCoinsEconomy !== 'undefined') {
+        body.innerHTML = ValleyCoinsEconomy.renderOrdersBoardHTML();
+      } else {
+        body.innerHTML = `<div class="tribes-hint">${t('v18.orders_title')}</div>`;
+      }
+      return;
+    }
 
     if (!Object.keys(this.prices).length) this.prices = this.computeLocalPrices();
     const fLv = getFurnaceLevel();
@@ -702,11 +723,16 @@ const ValleyMarket = {
     // ==================== ВКЛАДКА 2: «РЫНОК ДОЛИНЫ» (HAY DAY P2P) ====================
     if (this.activeTab === 'p2p') {
       const unclaimedCnt = this.myStall.filter(l => l.status === 'sold' && !l.proceeds_claimed).length;
+      const paidCnt = typeof ValleyCoinsEconomy !== 'undefined' ? Math.max(this.paidSlots, ValleyCoinsEconomy.paidMarketSlots || 0) : this.paidSlots;
+      const maxSlots = Math.min(13, 3 + paidCnt);
+      this.marketSlots = Math.max(this.marketSlots, maxSlots);
+      const nextStarsPrice = typeof ValleyCoinsEconomy !== 'undefined' ? ValleyCoinsEconomy.getNextPaidSlotStarsPrice() : null;
+
       const subBar = `
         <div class="sub-tabs" style="margin-bottom:8px; justify-content:space-between; align-items:center;">
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button class="sub-tab ${this.activeSubTab === 'board' ? 'active' : ''}" onclick="ValleyMarket.switchSubTab('board')">📋 ${t('market.tab_board')} (${this.boardListings.length})</button>
-            <button class="sub-tab ${this.activeSubTab === 'stall' ? 'active' : ''}" onclick="ValleyMarket.switchSubTab('stall')">🏪 ${t('market.tab_stall')} (${this.myStall.length}/${this.marketSlots})${unclaimedCnt > 0 ? ' 🪙!' : ''}</button>
+            <button class="sub-tab ${this.activeSubTab === 'stall' ? 'active' : ''}" onclick="ValleyMarket.switchSubTab('stall')">🏪 ${t('market.tab_stall')} (${this.myStall.length}/${this.marketSlots})${unclaimedCnt > 0 ? ` ${coinIco}!` : ''}</button>
           </div>
           <button class="tribe-btn blue" onclick="ValleyMarket.fetchState()">🔄 ${t('market.refresh_btn')}</button>
         </div>
@@ -726,35 +752,50 @@ const ValleyMarket = {
         const maxP = Math.max(minP + 1, Math.ceil(curSpec.basePrice * 2.0));
         const ppu = Math.max(minP, Math.min(maxP, Math.round(curSpec.basePrice * (this.draftPricePct / 100))));
         const totalP = ppu * curQty;
-        const nextSlotCost = 120 * (this.marketSlots - 2);
+
+        const visualGridHtml = ownedItems.map(it => {
+          const cnt = Math.floor(getAvailableResourceCount(it.id));
+          const sel = it.id === curSpec.id;
+          const hint = getResourceSourceHint(it.id);
+          return `
+            <button type="button" class="visual-sell-card ${sel ? 'selected' : ''}" onclick="ValleyMarket.draftItemId='${it.id}'; ValleyMarket.draftQty=1; ValleyMarket.render();">
+              <div class="vsc-ico">${texIcon(it.id, 38)}</div>
+              <div class="vsc-name">${getResName(it.id)}</div>
+              <div class="vsc-cnt ltr-num">×${cnt}</div>
+              ${hint ? `<div class="vsc-hint">${escapeHtml(hint).slice(0, 42)}</div>` : ''}
+            </button>
+          `;
+        }).join('');
 
         const sellFormHtml = `
           <div class="lang-settings-box" style="border-color:rgba(250,204,21,0.45); margin-bottom:10px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
-              <div class="storage-col-head" style="color:#fde047;">➕ ${t('market.sell_new_lot')}</div>
-              ${this.marketSlots < 8
-                ? `<button class="tribe-btn" onclick="ValleyMarket.unlockStallSlot()">🔓 +1 ${t('market.slot_lbl')} (${nextSlotCost} 🪙)</button>`
-                : `<span class="cost-chip">✅ 8/8</span>`}
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <div class="storage-col-head" style="color:#fde047;">➕ ${t('market.sell_new_lot')} <span style="font-size:10px; color:#cbd5e1;">(${this.marketSlots}/13)</span></div>
+              ${nextStarsPrice !== null
+                ? `<button class="dlg-btn gold" style="padding:4px 10px; font-size:11px;" onclick="ValleyCoinsEconomy.buyPaidMarketSlot()">⭐ ${t('v18.unlock_slot_stars', { stars: nextStarsPrice, cur: paidCnt, max: 10 })}</button>`
+                : `<span class="cost-chip" style="color:#6ee7b7;">✅ 13/13 (MAX)</span>`}
             </div>
             ${ownedItems.length === 0
               ? `<div style="font-size:11px; color:#94a3b8;">${t('market.no_items_to_sell')}</div>`
               : `
-                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
-                  <select class="clan-input" style="flex:1; min-width:140px;" onchange="ValleyMarket.draftItemId=this.value; ValleyMarket.draftQty=1; ValleyMarket.render();">
-                    ${ownedItems.map(it => `<option value="${it.id}" ${it.id === curSpec.id ? 'selected' : ''}>${getResName(it.id)} (${Math.floor(getAvailableResourceCount(it.id))})</option>`).join('')}
-                  </select>
+                <div class="visual-sell-grid" id="marketVisualSellGrid">${visualGridHtml}</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.08);">
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    ${texIcon(curSpec.id, 28)}
+                    <b style="color:#fef3c7;">${getResName(curSpec.id)}</b>
+                  </div>
                   <label style="font-size:11px; display:flex; align-items:center; gap:4px;">
                     ×<input type="number" class="clan-input" min="1" max="${curHave}" value="${curQty}" style="width:66px;"
                       onchange="ValleyMarket.draftQty=Math.max(1,Math.min(${curHave},Number(this.value)||1)); ValleyMarket.render();">
                   </label>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-                  <span style="font-size:11px; color:#cbd5e1;">${t('market.price_corridor')}: <b class="ltr-num" style="color:#fde047;">${this.draftPricePct}%</b> (${ppu} 🪙/шт)</span>
+                  <span style="font-size:11px; color:#cbd5e1;">${t('market.price_corridor')}: <b class="ltr-num" style="color:#fde047;">${this.draftPricePct}%</b> (${ppu} ${coinIco})</span>
                   <input type="range" min="50" max="200" step="5" value="${this.draftPricePct}" style="flex:1; min-width:120px;"
                     oninput="ValleyMarket.draftPricePct=Number(this.value); ValleyMarket.render();">
                 </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span style="font-size:11px; color:#a7f3d0;">${t('market.total_after_tax', { total: totalP, net: Math.max(1, Math.floor(totalP * 0.92)) })}</span>
+                  <span style="font-size:11px; color:#a7f3d0;">${coinIco} ${t('market.total_after_tax', { total: totalP, net: Math.max(1, Math.floor(totalP * 0.92)) })}</span>
                   <button class="dlg-btn green" ${this.myStall.length >= this.marketSlots ? 'disabled' : ''} onclick="ValleyMarket.createStallListing()">🏪 ${t('market.list_btn')}</button>
                 </div>
               `}
@@ -770,12 +811,12 @@ const ValleyMarket = {
                   <div class="craft-big-icon">${texIcon(l.item_id, 42)}</div>
                   <div style="flex:1; min-width:0;">
                     <div class="ic-title">${getResName(l.item_id)} <span style="color:#fde047;">×${l.quantity}</span> ${l.is_promoted ? '📣' : ''}</div>
-                    <div class="ic-meta">${isSold ? `✅ ${t('market.bought_by', { name: escapeHtml(l.buyer_name || 'Караван') })}` : `🪙 ${l.total_price} (${l.price_per_unit}/шт)`}</div>
+                    <div class="ic-meta">${isSold ? `✅ ${t('market.bought_by', { name: escapeHtml(l.buyer_name || 'Караван') })}` : `${coinIco} ${l.total_price} (${l.price_per_unit}/шт)`}</div>
                     <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">
                       ${isSold
-                        ? `<button class="dlg-btn gold" onclick="ValleyMarket.claimStallProceeds('${l.id}')">🪙 ${t('market.claim_gold_btn')} (+${Math.max(1, Math.floor(l.total_price * 0.92))})</button>`
+                        ? `<button class="dlg-btn gold" onclick="ValleyMarket.claimStallProceeds('${l.id}')">${coinIco} ${t('market.claim_gold_btn')} (+${Math.max(1, Math.floor(l.total_price * 0.92))})</button>`
                         : `
-                          ${!l.is_promoted ? `<button class="tribe-btn blue" onclick="ValleyMarket.promoteStallListing('${l.id}', ${freePromoReady ? 'false' : 'true'})">📣 ${freePromoReady ? t('market.promo_free') : '35 🪙'}</button>` : ''}
+                          ${!l.is_promoted ? `<button class="tribe-btn blue" onclick="ValleyMarket.promoteStallListing('${l.id}', ${freePromoReady ? 'false' : 'true'})">📣 ${freePromoReady ? t('market.promo_free') : `35 ${coinIco}`}</button>` : ''}
                           <button class="tribe-btn red" onclick="ValleyMarket.cancelStallListing('${l.id}')">✕ ${t('common.cancel')}</button>
                         `}
                     </div>
@@ -799,9 +840,9 @@ const ValleyMarket = {
                 <div class="craft-big-icon">${texIcon(lot.item_id, 44)}</div>
                 <div style="flex:1; min-width:0;">
                   <div class="ic-title">${lot.is_promoted ? '⭐ ' : ''}${getResName(lot.item_id)} <span style="color:#fde047;">×${lot.quantity}</span></div>
-                  <div class="ic-meta">${lot.is_npc ? '🏡' : '👤'} ${escapeHtml(lot.seller_name || 'Торговец')} · <span class="ltr-num">${lot.price_per_unit} 🪙/шт</span></div>
+                  <div class="ic-meta">${lot.is_npc ? '🏡' : '👤'} ${escapeHtml(lot.seller_name || 'Торговец')} · <span class="ltr-num">${lot.price_per_unit} ${coinIco}</span></div>
                   <div class="ic-costs" style="margin:5px 0;">
-                    <span class="cost-chip">🪙 <b>${lot.total_price}</b></span>
+                    <span class="cost-chip">${coinIco} <b>${lot.total_price}</b></span>
                     ${locked ? `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: reqLv })}</span>` : ''}
                   </div>
                   <div style="margin-top:5px;">
@@ -832,7 +873,7 @@ const ValleyMarket = {
           <div style="margin-top:6px;">
             ${state.hasWateringCan
               ? `<span class="cost-chip" style="color:#6ee7b7;">✅ ${t('watering.owned_badge')}</span>`
-              : `<button class="dlg-btn ${(state.gold || 0) >= 45 ? 'green' : ''}" onclick="ValleyMarket.buyWateringCan()">🛒 45 🪙</button>`}
+              : `<button class="dlg-btn ${(state.gold || 0) >= 45 ? 'green' : ''}" onclick="ValleyMarket.buyWateringCan()">🛒 45 ${coinIco}</button>`}
           </div>
         </div>
       </div>
@@ -863,8 +904,8 @@ const ValleyMarket = {
               ${locked ? `<span class="unlock-badge locked">🔒 ${t('panel.base.need_furnace_lv', { lv: it.minFurnaceLv })}</span>` : ''}
             </div>
             <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:5px;">
-              <button class="dlg-btn ${!locked && (state.gold || 0) >= buyTotal ? 'green' : ''}" onclick="ValleyMarket.buyItem('${it.id}')">🛒 +${pack} (${buyTotal} 🪙)</button>
-              ${have > 0 ? `<button class="dlg-btn gold" onclick="ValleyMarket.sellItem('${it.id}')">💰 -${sellQty} (+${sellTotal} 🪙)</button>` : ''}
+              <button class="dlg-btn ${!locked && (state.gold || 0) >= buyTotal ? 'green' : ''}" onclick="ValleyMarket.buyItem('${it.id}')">🛒 +${pack} (${buyTotal} ${coinIco})</button>
+              ${have > 0 ? `<button class="dlg-btn gold" onclick="ValleyMarket.sellItem('${it.id}')">💰 -${sellQty} (+${sellTotal} ${coinIco})</button>` : ''}
             </div>
           </div>
         </div>

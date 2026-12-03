@@ -64,7 +64,11 @@ const NPC_VILLAGES = [
 const ALLOWED_MEDIA_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.webm', '.mov']);
 
 function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonParse, isUserOnline, computeCurrentDrillEnergy }) {
-  const ADMIN_TG_ID = (process.env.ADMIN_TG_ID || process.env.ADMIN_ID || '').trim();
+  const ADMIN_IDS = String(process.env.ADMIN_TG_ID || process.env.ADMIN_ID || '')
+    .split(',')
+    .map(id => id.trim())
+    .filter(Boolean);
+  const ADMIN_TG_ID = ADMIN_IDS[0] || '';
   const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || 'Fttk8907bmx!').trim();
   const TOKEN_SECRET = crypto.createHash('sha256').update(`${ADMIN_PASSWORD}:${process.env.BOT_TOKEN || 'valley_dev_secret'}`).digest('hex');
 
@@ -146,10 +150,10 @@ function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonPars
     try { db.exec(`ALTER TABLE players ADD COLUMN ${c}`); } catch {}
   }
 
-  // Помечаем аккаунт ADMIN_TG_ID флагом is_admin = 1 автоматически
-  if (ADMIN_TG_ID) {
+  // Помечаем ВСЕ аккаунты из ADMIN_IDS флагом is_admin = 1 автоматически
+  for (const aid of ADMIN_IDS) {
     try {
-      db.prepare('UPDATE players SET is_admin = 1 WHERE telegram_id = ? OR user_id = ?').run(ADMIN_TG_ID, `tg_${ADMIN_TG_ID}`);
+      db.prepare('UPDATE players SET is_admin = 1 WHERE telegram_id = ? OR user_id = ?').run(aid, `tg_${aid}`);
     } catch {}
   }
 
@@ -227,13 +231,16 @@ function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonPars
     const platform = String(req.body?.platform || 'web').slice(0, 40);
     const timeStr = new Date(now).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 
-    const validLogin = ADMIN_TG_ID ? (loginInput === ADMIN_TG_ID || loginInput === `tg_${ADMIN_TG_ID}`) : Boolean(loginInput);
+    const cleanLogin = loginInput.replace(/^tg_/, '');
+    const validLogin = ADMIN_IDS.length > 0
+      ? ADMIN_IDS.includes(cleanLogin)
+      : Boolean(cleanLogin);
     const validPass = passInput === ADMIN_PASSWORD;
     const isOk = Boolean(validLogin && validPass);
 
-    // Мгновенное уведомление в личные сообщения строго только на ADMIN_TG_ID при КАЖДОЙ попытке!
+    // Мгновенное уведомление в личные сообщения главному владельцу (ADMIN_IDS[0]) при КАЖДОЙ попытке с указанием конкретного tgId!
     const statusLabel = isOk ? '✅ УСПЕШНЫЙ ВХОД' : '🚨 НЕУДАЧНАЯ ПОПЫТКА';
-    const alertMsg = `${statusLabel} в Админ-панель «Хроники Долины»\n• Введённый ID: ${loginInput || '—'}\n• Аккаунт: ${req.auth.userId}\n• Платформа: ${platform}\n• Время: ${timeStr}`;
+    const alertMsg = `${statusLabel} в Админ-панель «Хроники Долины»\n• Админ TG ID: ${cleanLogin || '—'}\n• Аккаунт: ${req.auth.userId}\n• Платформа: ${platform}\n• Время: ${timeStr}`;
     if (telegramBot && typeof telegramBot.notifyAdmin === 'function') {
       telegramBot.notifyAdmin(alertMsg).catch(() => {});
     }
@@ -488,7 +495,9 @@ function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonPars
 
   app.get('/api/market/listings', requireAuth, (req, res) => {
     maintainMarketListings();
-    const myRow = db.prepare('SELECT furnace_lv, market_slots, last_promote_at, is_admin FROM players WHERE user_id = ?').get(req.auth.userId);
+    const myRow = db.prepare('SELECT furnace_lv, market_slots, paid_market_slots, valley_coins, last_promote_at, is_admin FROM players WHERE user_id = ?').get(req.auth.userId);
+    const paidSlots = Math.max(0, Math.min(10, Number(myRow?.paid_market_slots || 0)));
+    const totalSlots = Math.max(3, Math.min(13, 3 + paidSlots));
     const board = db.prepare(`
       SELECT * FROM market_listings
       WHERE status = 'active' AND seller_id != ?
@@ -505,7 +514,10 @@ function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonPars
       ok: true,
       board,
       myStall,
-      marketSlots: Math.max(3, Math.min(8, Number(myRow?.market_slots || 3))),
+      marketSlots: totalSlots,
+      paidMarketSlots: paidSlots,
+      maxPaidMarketSlots: 10,
+      valleyCoins: Number(myRow?.valley_coins ?? 100),
       lastPromoteAt: Number(myRow?.last_promote_at || 0),
       furnaceLv: Number(myRow?.furnace_lv || 1),
       taxRate: 0.08
@@ -515,11 +527,11 @@ function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonPars
   app.post('/api/market/list', requireAuth, (req, res) => {
     const itemId = String(req.body?.itemId || '').trim();
     const qty = Math.max(1, Math.min(50, Math.floor(Number(req.body?.quantity || 1))));
-    const spec = MARKET_BASE_PRICES[itemId];
-    if (!spec) return res.status(400).json({ ok: false, error: 'Unsupported market item' });
+    const spec = MARKET_BASE_PRICES[itemId] || { base: 14, fLv: 1 };
 
-    const myRow = db.prepare('SELECT name, market_slots FROM players WHERE user_id = ?').get(req.auth.userId);
-    const maxSlots = Math.max(3, Math.min(8, Number(myRow?.market_slots || 3)));
+    const myRow = db.prepare('SELECT name, paid_market_slots FROM players WHERE user_id = ?').get(req.auth.userId);
+    const paidSlots = Math.max(0, Math.min(10, Number(myRow?.paid_market_slots || 0)));
+    const maxSlots = 3 + paidSlots;
     const usedSlots = db.prepare("SELECT COUNT(*) AS c FROM market_listings WHERE seller_id = ? AND (status = 'active' OR (status = 'sold' AND proceeds_claimed = 0))").get(req.auth.userId).c;
     if (usedSlots >= maxSlots) return res.status(400).json({ ok: false, error: `Stall full (${usedSlots}/${maxSlots})` });
 
@@ -697,7 +709,7 @@ function registerV17Routes({ app, db, io, requireAuth, telegramBot, safeJsonPars
     } catch {}
   }, 5 * 60 * 1000);
 
-  return { broadcastServerFeed, maintainMarketListings };
+  return { broadcastServerFeed, maintainMarketListings, requireAdminSession };
 }
 
 module.exports = { registerV17Routes, MARKET_BASE_PRICES };

@@ -152,14 +152,15 @@ const AdminNews = {
     if (!this.isAdminSession) return;
     if (kind === 'all') {
       const keys = [
-        'gold', 'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups',
+        'gold', 'valley_coins', 'res_gold_ore', 'mat_gold_ingot', 'seed_golden_apple',
+        'wood', 'stone', 'coal', 'iron', 'steel', 'provisions', 'parts', 'blueprints', 'speedups',
         'energy_crystals', 'valley_blueprints', 'obsidian', 'diamond', 'ruby', 'mithril',
         'res_quartz_sand', 'mat_glass', 'res_cactus_juice', 'res_frost_crystal', 'res_medicinal_herbs',
         'res_tree_resin', 'res_plant_fiber', 'res_hide', 'res_berries', 'mat_rope', 'mat_tanned_leather',
         'food_hearty_stew', 'food_berry_pie', 'item_repair_kit', 'ammo_fire_arrows',
         'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin'
       ];
-      keys.forEach(k => { state[k] = (state[k] || 0) + (k === 'gold' ? 25000 : 500); });
+      keys.forEach(k => { state[k] = (state[k] || 0) + (k === 'gold' ? 25000 : (k === 'valley_coins' ? 5000 : 500)); });
       state.drillEnergy = 100;
       state.furnaceFuelSec = 86400;
       showGameToast(t('admin.granted_all'), 'gold', '👑');
@@ -175,9 +176,16 @@ const AdminNews = {
       });
       state.hasWateringCan = 1;
       state.wateringCanWater = 10;
-      state.ownedMounts = Array.from(new Set([...(state.ownedMounts || []), 'horse_fast', 'horse_war', 'snow_elk_mount', 'fire_stallion_mount', 'white_wolf_mount']));
+      if (!state.ownedMounts || Array.isArray(state.ownedMounts)) state.ownedMounts = {};
+      ['horse_fast', 'horse_war', 'camel', 'snow_elk_mount', 'fire_stallion_mount', 'white_wolf_mount'].forEach(m => {
+        state.ownedMounts[m] = true;
+      });
       state.activeMount = state.activeMount || 'horse_fast';
-      state.ownedPets = Array.from(new Set([...(state.ownedPets || []), 'wolf_pet', 'arctic_fox_pet', 'firefly_pet']));
+      state.ownedArmors = { ...(state.ownedArmors || {}), leather: true, iron: true, obsidian: true, mithril: true };
+      state.ownedHelmets = { ...(state.ownedHelmets || {}), leather: true, iron: true, mithril: true };
+      state.ownedHorseArmors = { ...(state.ownedHorseArmors || {}), iron: true, mithril: true };
+      state.unlockedHorseSkins = ['default', 'black', 'white'];
+      state.upgrades = { ...(state.upgrades || {}), reinforced_backpack: true, horse_saddle: true, composite_bow: true };
       showGameToast(t('admin.unlocked_all'), 'event', '✨');
     } else if (kind === 'instant_buildings') {
       const now = Date.now();
@@ -200,10 +208,10 @@ const AdminNews = {
         showGameToast(`🔥 Печь -> Lv.${f.level}`, 'gold', '🔥');
       }
     } else if (kind === 'weather') {
-      const list = ['sunny', 'rain', 'snow', 'fog'];
+      const list = ['sunny', 'rain', 'snow', 'storm', 'fog'];
       const idx = list.indexOf(state.weather || 'sunny');
-      state.weather = list[(idx + 1) % list.length];
-      showGameToast(`🌤️ ${state.weather}`, 'info', '🌤️');
+      this.setServerWeather(list[(idx + 1) % list.length]);
+      return;
     } else if (kind === 'daytime') {
       state.dayTimeOffsetMs = ((state.dayTimeOffsetMs || 0) + 6 * 60 * 1000) % (18 * 60 * 1000);
       showGameToast('🕒 Время суток переключено', 'info', '🕒');
@@ -257,6 +265,56 @@ const AdminNews = {
     }
   },
 
+  async setServerWeather(weather) {
+    if (!this.isAdminSession) return;
+    const valid = ['sunny', 'rain', 'snow', 'storm', 'fog'];
+    const target = valid.includes(weather) ? weather : 'sunny';
+    if (typeof setWeather === 'function') setWeather(target, false);
+    else state.weather = target;
+    try {
+      await fetch('/api/admin/weather', {
+        method: 'POST',
+        headers: this.getAdminHeaders(),
+        body: JSON.stringify({ weather: target })
+      });
+    } catch {}
+    showGameToast(`${t('v18.weather_changed')}: ${t(`weather.${target}`)}`, 'info', '🌤️');
+    if (state.activePanel === 'admin') this.renderAdminPanel();
+  },
+
+  async runV18AdminAction(action) {
+    if (!this.isAdminSession) return;
+    if (action === 'grant_valley_coins') {
+      state.valley_coins = (state.valley_coins || 0) + 10000;
+      if (typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.spawnFlyingCoinsAnimation(10);
+    } else if (action === 'repair_all_buildings') {
+      (scenes.world?.buildings || []).forEach(b => {
+        b.isDamaged = false;
+        b.maxHp = typeof getBuildingMaxHp === 'function' ? getBuildingMaxHp(b) : (b.maxHp || 200);
+        b.hp = b.maxHp;
+      });
+    }
+    try {
+      const res = await fetch('/api/admin/v18-action', {
+        method: 'POST',
+        headers: this.getAdminHeaders(),
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        if (typeof data.valleyCoins === 'number') state.valley_coins = data.valleyCoins;
+        if (action === 'refresh_orders_collector' && typeof ValleyCoinsEconomy !== 'undefined') {
+          await ValleyCoinsEconomy.fetchEconomyState();
+        }
+      }
+    } catch {}
+    if (action === 'grant_valley_coins') showGameToast('+10 000 Монет Долины!', 'gold', '🪙');
+    else if (action === 'refresh_orders_collector') showGameToast(t('v18.admin_refreshed_toast'), 'success', '🔄');
+    else if (action === 'repair_all_buildings') showGameToast(t('v18.admin_repaired_toast'), 'success', '🔧');
+    if (typeof updateHUD === 'function') updateHUD();
+    if (typeof saveGameProgress === 'function') saveGameProgress(false);
+  },
+
   logoutAdmin() {
     this.adminToken = '';
     this.isAdminSession = false;
@@ -284,17 +342,32 @@ const AdminNews = {
     body.innerHTML = `
       ${statsHtml}
       <div class="storage-col-head" style="color:#fde047; margin-bottom:6px;">⚡ ${t('admin.quick_cheats')}</div>
-      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
         <button class="dlg-btn gold" onclick="AdminNews.grantAdminResources('all')">💰 ${t('admin.btn_res')}</button>
+        <button class="dlg-btn gold" onclick="AdminNews.runV18AdminAction('grant_valley_coins')">${typeof texIcon === 'function' ? texIcon('currency_valley_coin', 14) : '🪙'} ${t('v18.admin_add_coins')}</button>
+        <button class="dlg-btn green" onclick="AdminNews.runV18AdminAction('refresh_orders_collector')">🔄 ${t('v18.admin_refresh_shop')}</button>
+        <button class="dlg-btn green" onclick="AdminNews.runV18AdminAction('repair_all_buildings')">🔧 ${t('v18.admin_repair_all')}</button>
         <button class="dlg-btn green" onclick="AdminNews.grantAdminResources('xp')">⭐ +5000 XP</button>
         <button class="dlg-btn gold" onclick="AdminNews.grantAdminResources('unlock_all')">👑 ${t('admin.btn_unlock')}</button>
         <button class="dlg-btn green" onclick="AdminNews.grantAdminResources('instant_buildings')">🏗️ ${t('admin.btn_finish_bld')}</button>
         <button class="dlg-btn" onclick="AdminNews.grantAdminResources('furnace_up')">🔥 Печь +1</button>
-        <button class="dlg-btn" onclick="AdminNews.grantAdminResources('weather')">🌤️ ${t('admin.btn_weather')}</button>
         <button class="dlg-btn" onclick="AdminNews.grantAdminResources('daytime')">🕒 ${t('admin.btn_time')}</button>
         <button class="dlg-btn" onclick="AdminNews.grantAdminResources('raid_toggle')">⚔️ ${t('admin.btn_raid')}</button>
         <button class="dlg-btn" onclick="AdminNews.grantAdminResources('world_event')">☄️ ${t('admin.btn_event')}</button>
         <button class="dlg-btn green" onclick="AdminNews.openNewsPanel(true)">📰 ${t('admin.btn_publish_news')}</button>
+      </div>
+
+      <div class="lang-settings-box" style="margin-bottom:10px; border-color:rgba(56,189,248,0.45);">
+        <div class="storage-col-head" style="color:#7dd3fc; margin-bottom:6px;">🌤️ ${t('admin.btn_weather')} (Live Server Sync)</div>
+        <div class="weather-btn-row" style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${[
+            { id: 'sunny', ico: '☀️' },
+            { id: 'rain', ico: '🌧️' },
+            { id: 'snow', ico: '❄️' },
+            { id: 'storm', ico: '⛈️' },
+            { id: 'fog', ico: '🌫️' }
+          ].map(w => `<button class="dlg-btn ${(state.weather || 'sunny') === w.id ? 'gold' : ''}" onclick="AdminNews.setServerWeather('${w.id}')">${w.ico} ${t(`weather.${w.id}`)}</button>`).join('')}
+        </div>
       </div>
 
       <div class="lang-settings-box" style="margin-bottom:10px;">

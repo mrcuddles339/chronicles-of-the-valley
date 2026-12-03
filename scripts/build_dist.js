@@ -13,7 +13,7 @@ const DIST = path.join(ROOT, 'dist');
 const CLIENT_FILES = [
   'index.html', 'style.css', 'i18n.js', 'i18n_extra.js',
   'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js',
-  'alchemy_market.js', 'living_world.js', 'admin_news.js', 'game.js', 'online.js'
+  'alchemy_market.js', 'living_world.js', 'admin_news.js', 'v18_features.js', 'game.js', 'online.js'
 ];
 
 function copyDirSync(src, dest) {

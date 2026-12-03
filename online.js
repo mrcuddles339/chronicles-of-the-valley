@@ -149,6 +149,19 @@ const OnlineClient = {
       if (this.profile.techLevels) state.techLevels = { ...state.techLevels, ...this.profile.techLevels };
       if (this.profile.techResearch) state.techResearch = { ...this.profile.techResearch };
       if (this.profile.returnStoneOwned) state.starsPurchases.return_stone = true;
+      // V18 profile hydration
+      if (typeof this.profile.valleyCoins === 'number') state.valley_coins = this.profile.valleyCoins;
+      if (this.profile.furnaceTempered) state.furnaceTempered = true;
+      if (this.profile.equippedArmor) state.equippedArmor = this.profile.equippedArmor;
+      if (this.profile.equippedHelmet) state.equippedHelmet = this.profile.equippedHelmet;
+      if (this.profile.equippedHorseArmor) state.equippedHorseArmor = this.profile.equippedHorseArmor;
+      if (this.profile.activeHorseSkin) state.activeHorseSkin = this.profile.activeHorseSkin;
+      if (Array.isArray(this.profile.unlockedHorseSkins) && this.profile.unlockedHorseSkins.length) {
+        state.unlockedHorseSkins = Array.from(new Set([...(state.unlockedHorseSkins || ['default']), ...this.profile.unlockedHorseSkins]));
+      }
+      if (typeof ValleyCoinsEconomy !== 'undefined' && typeof this.profile.paidMarketSlots === 'number') {
+        ValleyCoinsEconomy.paidMarketSlots = this.profile.paidMarketSlots;
+      }
     }
 
     this.hydrateFromServerIfNeeded(this.profile);
@@ -231,6 +244,7 @@ const OnlineClient = {
         'res_tree_resin', 'res_plant_fiber', 'res_hide', 'res_berries', 'mat_rope', 'mat_tanned_leather',
         'food_hearty_stew', 'food_berry_pie', 'item_repair_kit', 'ammo_fire_arrows',
         'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin',
+        'res_gold_ore', 'mat_gold_ingot', 'seed_golden_apple',
         'hasWateringCan', 'wateringCanWater'
       ].forEach(k => {
         if (typeof r[k] === 'number') state[k] = r[k];
@@ -356,6 +370,28 @@ const OnlineClient = {
     this.socket.on('visit:notified', ev => {
       if (!ev || typeof showGameToast !== 'function') return;
       showGameToast(t(`visit.notify_${ev.action || 'like'}`, { name: ev.visitorName || 'Герой' }), 'event', '🏡');
+    });
+    // V18 Socket events: Live Server Weather & Real CoC Base Damage
+    this.socket.on('world:weather', ev => {
+      if (!ev || !ev.weather) return;
+      if (typeof setWeather === 'function') setWeather(ev.weather, true);
+      else if (typeof state !== 'undefined') state.weather = ev.weather;
+      if (ev.byAdmin && typeof showGameToast === 'function') {
+        showGameToast(`${t('v18.weather_changed')}: ${t(`weather.${ev.weather}`)}`, 'info', '🌤️');
+      }
+    });
+    this.socket.on('pvp:baseDamaged', ev => {
+      if (!ev || !Array.isArray(ev.destroyedUids)) return;
+      const uidSet = new Set(ev.destroyedUids);
+      (scenes.world?.buildings || []).forEach(b => {
+        if (uidSet.has(b.uid)) {
+          b.isDamaged = true;
+          b.hp = 0;
+        }
+      });
+      if (typeof showGameToast === 'function') {
+        showGameToast(t('v18.base_raided_damaged', { name: ev.attackerName || 'Raider', pct: ev.destructionPct || 0 }), 'warn', '🔥');
+      }
     });
 
     this.socket.on('clan:chat:message', msg => {
@@ -533,7 +569,10 @@ const OnlineClient = {
         potion_energy_brew: Math.floor(state.potion_energy_brew || 0),
         potion_healing_elixir: Math.floor(state.potion_healing_elixir || 0),
         potion_frost_shield: Math.floor(state.potion_frost_shield || 0),
-        potion_stone_skin: Math.floor(state.potion_stone_skin || 0)
+        potion_stone_skin: Math.floor(state.potion_stone_skin || 0),
+        res_gold_ore: Math.floor(state.res_gold_ore || 0),
+        mat_gold_ingot: Math.floor(state.mat_gold_ingot || 0),
+        seed_golden_apple: Math.floor(state.seed_golden_apple || 0)
       },
       fullState: {
         upgrades: state.upgrades || { reinforced_backpack: false, horse_saddle: false, composite_bow: false }
@@ -659,6 +698,22 @@ const OnlineClient = {
     }
     if (typeof payload.fuelPackDailyUsed === 'number' && this.profile) {
       this.profile.fuelPackDailyUsed = payload.fuelPackDailyUsed;
+    }
+    if (typeof payload.valleyCoins === 'number') {
+      state.valley_coins = payload.valleyCoins;
+      if (typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.spawnFlyingCoinsAnimation(8);
+    } else if (payload.itemId && payload.itemId.startsWith('coin_pouch_')) {
+      const addC = payload.itemId === 'coin_pouch_2000' ? 2000 : (payload.itemId === 'coin_pouch_750' ? 750 : 250);
+      state.valley_coins = (state.valley_coins || 0) + addC;
+      if (typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.spawnFlyingCoinsAnimation(8);
+    }
+    if (typeof payload.paidMarketSlots === 'number') {
+      if (typeof ValleyCoinsEconomy !== 'undefined') ValleyCoinsEconomy.paidMarketSlots = payload.paidMarketSlots;
+      if (typeof ValleyMarket !== 'undefined') {
+        ValleyMarket.paidSlots = payload.paidMarketSlots;
+        ValleyMarket.marketSlots = Math.min(13, 3 + payload.paidMarketSlots);
+        if (state?.activePanel === 'market') ValleyMarket.render();
+      }
     }
 
     if (payload.grantArmoredCar && typeof createNamedGuard === 'function') {
@@ -1199,12 +1254,11 @@ const OnlineClient = {
     }
     this.boss = r.data.boss;
     SoundEngine.playHitAnimal();
-    const dmgTxt = r.data.isCrit
-      ? t('online.boss_crit_toast', { dmg: r.data.dealt })
-      : t('online.boss_hit_toast', { dmg: r.data.dealt });
-    addFloatingText(player.x, player.y - 54, dmgTxt, r.data.isCrit ? '#fde047' : '#fb923c');
+    const bossHitMsg = t('v18.boss_hit_msg', { dmg: r.data.dealt });
+    addFloatingText(player.x, player.y - 58, bossHitMsg, r.data.isCrit ? '#fde047' : '#fb923c');
+    if (typeof showGameToast === 'function') showGameToast(bossHitMsg, r.data.isCrit ? 'gold' : 'warn', '🐉');
     if (r.data.defeated) {
-      addFloatingText(player.x, player.y - 74, t('online.boss_defeated_toast'), '#4ade80');
+      addFloatingText(player.x, player.y - 78, t('online.boss_defeated_toast'), '#4ade80');
       this.claimPendingRewards();
     }
     this.renderWorldBossPanel();
@@ -1394,7 +1448,10 @@ const OnlineClient = {
                 <div style="margin-top:6px;">
                   ${shSec > 0
                     ? `<span class="unlock-badge" style="background:rgba(14,165,233,0.28); border-color:#38bdf8; color:#bae6fd;">🛡️ ${t('online.pvp_shielded', { time: formatDuration(shSec) })}</span>`
-                    : `<button class="dlg-btn red" style="width:100%;" onclick="OnlineClient.attackPvpBase('${escapeHtml(tgItem.userId)}')">⚔️ ${t('online.pvp_attack_btn')}</button>`}
+                    : `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button class="dlg-btn red" style="flex:1;" onclick="CoCBaseRaid.startRealRaid('${escapeHtml(tgItem.userId)}')">⚔️ ${t('v18.coc_real_raid_btn')}</button>
+                        <button class="tribe-btn" onclick="OnlineClient.attackPvpBase('${escapeHtml(tgItem.userId)}')" title="${t('online.pvp_attack_btn')}">⚡</button>
+                      </div>`}
                 </div>
               </div>
             `;

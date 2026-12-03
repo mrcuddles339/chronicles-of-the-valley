@@ -26,6 +26,7 @@ try {
 const { STARS_CATALOG, getStarsItem, normalizeLang } = require('./bot_i18n');
 const { createTelegramBot } = require('./telegram');
 const { registerV17Routes } = require('./v17_routes');
+const { registerV18Routes, getAdminIdsList, PAID_SLOT_STARS_PRICES } = require('./v18_routes');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -34,7 +35,8 @@ const BOT_TOKEN = (process.env.BOT_TOKEN || '').trim();
 const BOT_USERNAME = (process.env.BOT_USERNAME || 'ValleyChroniclesBot').replace(/^@/, '');
 const WEBAPP_URL = (process.env.WEBAPP_URL || '').trim();
 const CHANNEL_URL = (process.env.CHANNEL_URL || '').trim();
-const ADMIN_ID = (process.env.ADMIN_TG_ID || process.env.ADMIN_ID || '').trim();
+const ADMIN_IDS = getAdminIdsList();
+const ADMIN_ID = ADMIN_IDS[0] || '';
 const IS_PROD = process.env.NODE_ENV === 'production';
 const ALLOW_DEV_AUTH = !IS_PROD && (!BOT_TOKEN || process.env.ALLOW_DEV_AUTH === '1');
 
@@ -768,6 +770,12 @@ function validateStarsPurchase(userId, itemId) {
       return { ok: false, errKey: 'pay_err_limit' };
     }
   }
+  if (item.isPaidMarketSlot) {
+    const curPaid = Math.max(0, Number(row.paid_market_slots || 0));
+    if (curPaid >= 10) return { ok: false, errKey: 'pay_err_limit' };
+    const dynamicPrice = PAID_SLOT_STARS_PRICES[curPaid] || 100;
+    return { ok: true, item: { ...item, stars: dynamicPrice }, row };
+  }
   return { ok: true, item, row };
 }
 
@@ -840,6 +848,13 @@ function fulfillStarsPurchase(userId, itemId, amountXtr, chargeId) {
   } else if (item.id === 'vip_keeper_30d') {
     newVip = Math.max(now, newVip) + 30 * 86400 * 1000;
     newQueue2 = Math.max(now, newQueue2, newVip);
+  } else if (item.valleyCoins > 0) {
+    db.prepare('UPDATE players SET valley_coins = COALESCE(valley_coins, 100) + ? WHERE user_id = ?')
+      .run(item.valleyCoins, userId);
+    grant.valley_coins = item.valleyCoins;
+  } else if (item.isPaidMarketSlot) {
+    db.prepare('UPDATE players SET paid_market_slots = MIN(10, COALESCE(paid_market_slots, 0) + 1) WHERE user_id = ?')
+      .run(userId);
   }
 
   db.prepare(`
@@ -902,6 +917,7 @@ const telegramBot = createTelegramBot({
   webappUrl: WEBAPP_URL,
   channelUrl: CHANNEL_URL,
   adminId: ADMIN_ID,
+  adminIds: ADMIN_IDS,
   getOnlineCount: getTotalOnlineUsers,
   validateStarsPurchase,
   fulfillStarsPurchase,
@@ -939,9 +955,19 @@ function serializePlayerPublic(row) {
     techLevels: safeJsonParse(row.tech_levels_json, { economy: 0, engineering: 0, military: 0 }),
     techResearch: safeJsonParse(row.tech_research_json, {}),
     returnStoneOwned: Boolean(row.return_stone_owned),
-    isAdmin: Boolean(Number(row.is_admin || 0) === 1 || (ADMIN_ID && String(row.telegram_id || '') === String(ADMIN_ID))),
+    isAdmin: Boolean(Number(row.is_admin || 0) === 1 || (row.telegram_id && ADMIN_IDS.includes(String(row.telegram_id)))),
     isBanned: Boolean(Number(row.is_banned || 0) === 1),
     baseLikes: Number(row.base_likes || 0),
+    valleyCoins: Number(row.valley_coins ?? 100),
+    paidMarketSlots: Math.max(0, Math.min(10, Number(row.paid_market_slots || 0))),
+    unlockedHorseSkins: safeJsonParse(row.unlocked_horse_skins, ['default']),
+    activeHorseSkin: row.active_horse_skin || 'default',
+    equippedArmor: row.equipped_armor || 'none',
+    equippedHelmet: row.equipped_helmet || 'none',
+    equippedHorseArmor: row.equipped_horse_armor || 'none',
+    furnaceTempered: Boolean(Number(row.furnace_tempered || 0) === 1 || Number(row.furnace_star || 0) >= 1),
+    damagedBuildings: safeJsonParse(row.damaged_buildings_json, []),
+    warehouseBonusSlots: Number(row.warehouse_bonus_slots || 0),
     isGuardian: Boolean(guardianClanId && row.clan_id && Number(row.clan_id) === Number(guardianClanId)),
     xp: row.xp,
     level: row.level,
@@ -992,7 +1018,7 @@ app.use('/sounds', express.static(path.join(PROJECT_ROOT, 'sounds'), { maxAge: '
 
 const PUBLIC_FILES = new Set([
   'index.html', 'style.css', 'i18n.js', 'i18n_extra.js',
-  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'alchemy_market.js', 'living_world.js', 'admin_news.js', 'game.js', 'online.js'
+  'config.js', 'sound_manager.js', 'world.js', 'endgame.js', 'social_coop.js', 'alchemy_market.js', 'living_world.js', 'admin_news.js', 'v18_features.js', 'game.js', 'online.js'
 ]);
 app.get('/', (req, res) => res.sendFile(path.join(CLIENT_ROOT, 'index.html')));
 app.get('/:file', (req, res, next) => {
@@ -1239,7 +1265,8 @@ app.post('/api/state/sync', requireAuth, (req, res) => {
     'res_quartz_sand', 'mat_glass', 'res_cactus_juice', 'res_frost_crystal', 'res_medicinal_herbs',
     'res_tree_resin', 'res_plant_fiber', 'res_hide', 'res_berries', 'mat_rope', 'mat_tanned_leather',
     'food_hearty_stew', 'food_berry_pie', 'item_repair_kit', 'ammo_fire_arrows',
-    'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin'
+    'potion_energy_brew', 'potion_healing_elixir', 'potion_frost_shield', 'potion_stone_skin',
+    'res_gold_ore', 'mat_gold_ingot', 'seed_golden_apple'
   ];
   const cleanRes = {};
   const maxDelta = req.auth.isDev ? 50000 : 8000;
@@ -2106,6 +2133,7 @@ app.post('/api/furnace/temper', requireAuth, (req, res) => {
     nextStage = 0;
     nextStar += 1;
     starUp = true;
+    try { db.prepare('UPDATE players SET furnace_tempered = 1 WHERE user_id = ?').run(req.auth.userId); } catch {}
   }
   const newCrystals = curCrystals - cost;
   const newBp = curBp - cost;
@@ -2935,8 +2963,14 @@ io.on('connection', socket => {
     m.y = Number(payload?.y || m.y);
     m.facingLeft = Boolean(payload?.facingLeft);
     m.anim = String(payload?.anim || 'idle').slice(0, 16);
-    m.tool = String(payload?.tool || 'axe').slice(0, 20);
+    m.tool = String(payload?.tool || 'axe').slice(0, 24);
     m.scene = String(payload?.scene || 'world').slice(0, 16);
+    m.equippedArmor = String(payload?.equippedArmor || 'none').slice(0, 20);
+    m.equippedHelmet = String(payload?.equippedHelmet || 'none').slice(0, 20);
+    m.equippedHorseArmor = String(payload?.equippedHorseArmor || 'none').slice(0, 20);
+    m.activeHorseSkin = String(payload?.activeHorseSkin || 'default').slice(0, 20);
+    m.isMounted = Boolean(payload?.isMounted);
+    m.activeMount = payload?.activeMount ? String(payload.activeMount).slice(0, 24) : null;
     socket.to(`coop:${code}`).volatile.emit('coop:peerState', {
       userId: m.userId,
       name: m.name,
@@ -2945,7 +2979,13 @@ io.on('connection', socket => {
       facingLeft: m.facingLeft,
       anim: m.anim,
       tool: m.tool,
-      scene: m.scene
+      scene: m.scene,
+      equippedArmor: m.equippedArmor,
+      equippedHelmet: m.equippedHelmet,
+      equippedHorseArmor: m.equippedHorseArmor,
+      activeHorseSkin: m.activeHorseSkin,
+      isMounted: m.isMounted,
+      activeMount: m.activeMount
     });
   });
 
@@ -3073,6 +3113,21 @@ const v17 = registerV17Routes({
   safeJsonParse,
   isUserOnline,
   computeCurrentDrillEnergy
+});
+
+const v18 = registerV18Routes({
+  app,
+  db,
+  io,
+  requireAuth,
+  requireAdminSession: v17.requireAdminSession,
+  telegramBot,
+  safeJsonParse,
+  broadcastServerFeed: v17.broadcastServerFeed
+});
+
+io.on('connection', sock => {
+  try { sock.emit('world:weather', { weather: v18.getWorldWeather() }); } catch {}
 });
 
 telegramBot.start();

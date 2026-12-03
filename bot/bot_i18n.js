@@ -264,6 +264,98 @@ const STARS_CATALOG = [
       fa: 'صف ساخت دوم، +۴ ساعت ظرفیت آفلاین، جمع‌آوری خودکار معدن و نشان طلایی VIP در چت و رتبه‌بندی.',
       ar: 'صف بناء ثانٍ، +4 ساعات للحد غير المتصل، جمع تلقائي للمنجم، وشارة VIP ذهبية في الدردشة والتصنيف.'
     }
+  },
+  {
+    id: 'coin_pouch_250',
+    stars: 25,
+    repeatable: true,
+    valleyCoins: 250,
+    icon: 'item_coin_pouch',
+    names: {
+      ru: 'Мешочек Монет Долины (250)', uk: 'Мішечок Монет Долини (250)', en: 'Valley Coins Pouch (250)',
+      es: 'Bolsa de Monedas del Valle (250)', pt: 'Bolsa de Moedas do Vale (250)', hi: 'वैली कॉइन्स पाउच (250)',
+      id: 'Kantong Koin Lembah (250)', fa: 'کیسه سکه دره (250)', ar: 'كيس عملات الوادي (250)'
+    },
+    descs: {
+      ru: 'Мгновенно начисляет +250 Монет Долины (односторонний обмен без вывода).',
+      uk: 'Миттєво нараховує +250 Монет Долини (односторонній обмін).',
+      en: 'Instantly grants +250 Valley Coins (one-way purchase only).',
+      es: 'Otorga +250 Monedas del Valle al instante (compra unidireccional).',
+      pt: 'Concede +250 Moedas do Vale na hora (troca unilateral).',
+      hi: 'तुरंत +250 वैली कॉइन्स प्राप्त करें (एकतरफा खरीद)।',
+      id: 'Langsung memberikan +250 Koin Lembah (pembelian satu arah).',
+      fa: 'فوراً +۲۵۰ سکه دره اضافه می‌کند (تبدیل یک‌طرفه).',
+      ar: 'يمنح فوراً +250 عملة وادي (شراء أحادي الاتجاه).'
+    }
+  },
+  {
+    id: 'coin_pouch_750',
+    stars: 65,
+    repeatable: true,
+    valleyCoins: 750,
+    icon: 'item_coin_pouch',
+    names: {
+      ru: 'Мешочек Монет Долины (750)', uk: 'Мішечок Монет Долини (750)', en: 'Valley Coins Pouch (750)',
+      es: 'Bolsa de Monedas del Valle (750)', pt: 'Bolsa de Moedas do Vale (750)', hi: 'वैली कॉइन्स पाउच (750)',
+      id: 'Kantong Koin Lembah (750)', fa: 'کیسه سکه دره (750)', ar: 'كيس عملات الوادي (750)'
+    },
+    descs: {
+      ru: 'Мгновенно начисляет +750 Монет Долины (выгодный пакет, односторонний обмен).',
+      uk: 'Миттєво нараховує +750 Монет Долини (вигідний пакет).',
+      en: 'Instantly grants +750 Valley Coins (value bundle, one-way).',
+      es: 'Otorga +750 Monedas del Valle al instante (paquete ahorro).',
+      pt: 'Concede +750 Moedas do Vale na hora (pacote econômico).',
+      hi: 'तुरंत +750 वैली कॉइन्स प्राप्त करें।',
+      id: 'Langsung memberikan +750 Koin Lembah (paket hemat).',
+      fa: 'فوراً +۷۵۰ سکه دره اضافه می‌کند.',
+      ar: 'يمنح فوراً +750 عملة وادي.'
+    }
+  },
+  {
+    id: 'coin_pouch_2000',
+    stars: 150,
+    repeatable: true,
+    valleyCoins: 2000,
+    icon: 'item_coin_pouch',
+    names: {
+      ru: 'Сундук Монет Долины (2 000)', uk: 'Скриня Монет Долини (2 000)', en: 'Valley Coins Chest (2,000)',
+      es: 'Cofre de Monedas del Valle (2,000)', pt: 'Baú de Moedas do Vale (2.000)', hi: 'वैली कॉइन्स संदूक (2,000)',
+      id: 'Peti Koin Lembah (2.000)', fa: 'صندوق سکه دره (2,000)', ar: 'صندوق عملات الوادي (2,000)'
+    },
+    descs: {
+      ru: 'Мгновенно начисляет +2 000 Монет Долины для «Ларца коллекционера» и «Рынка Долины».',
+      uk: 'Миттєво нараховує +2 000 Монет Долини для «Скриньки колекціонера» та Ринку.',
+      en: 'Instantly grants +2,000 Valley Coins for Collector’s Chest & Valley Market.',
+      es: 'Otorga +2,000 Monedas del Valle al instante.',
+      pt: 'Concede +2.000 Moedas do Vale na hora.',
+      hi: 'तुरंत +2,000 वैली कॉइन्स प्राप्त करें।',
+      id: 'Langsung memberikan +2.000 Koin Lembah.',
+      fa: 'فوراً +۲٬۰۰۰ سکه دره اضافه می‌کند.',
+      ar: 'يمنح فوراً +2,000 عملة وادي.'
+    }
+  },
+  {
+    id: 'market_paid_slot',
+    stars: 15,
+    repeatable: true,
+    isPaidMarketSlot: true,
+    icon: 'base_shop_lv3',
+    names: {
+      ru: 'Дополнительный слот витрины Рынка', uk: 'Додатковий слот вітрини Ринку', en: 'Extra Market Stall Slot',
+      es: 'Espacio extra del Mercado', pt: 'Espaço extra do Mercado', hi: 'अतिरिक्त बाज़ार स्टॉल स्लॉट',
+      id: 'Slot Tambahan Kios Pasar', fa: 'جایگاه اضافی غرفه بازار', ar: 'خانة إضافية لمنصة السوق'
+    },
+    descs: {
+      ru: 'Навсегда открывает +1 торговый слот на вашей витрине «Рынка Долины» (макс. 10 платных).',
+      uk: 'Назавжди відкриває +1 торговий слот на вітрині «Ринку Долини» (макс. 10 платних).',
+      en: 'Permanently unlocks +1 Valley Market stall slot (max 10 paid slots).',
+      es: 'Desbloquea permanentemente +1 espacio en tu puesto del Mercado (máx. 10).',
+      pt: 'Desbloqueia permanentemente +1 espaço na barraca do Mercado (máx. 10).',
+      hi: 'बाज़ार स्टॉल में स्थायी रूप से +1 स्लॉट खोलता है (अधिकतम 10)।',
+      id: 'Membuka +1 slot kios Pasar Lembah secara permanen (maks 10).',
+      fa: 'به‌طور دائمی +۱ جایگاه غرفه در بازار دره باز می‌کند (حداکثر ۱۰).',
+      ar: 'يفتح +1 خانة إضافية في منصة سوق الوادي للأبد (الحد الأقصى 10).'
+    }
   }
 ];
 
